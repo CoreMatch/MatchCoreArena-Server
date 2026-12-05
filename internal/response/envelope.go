@@ -1,4 +1,4 @@
-// Package response 提供符合 HA-Contract 规范的统一响应信封。
+// Package response 提供符合 MC-Contract 规范的统一响应信封。
 //
 // 成功响应：{ "success": true, "message": "xxx", "data": {...}, "meta": { "request_id": "xxx" } }
 // 失败响应：{ "success": false, "message": "xxx", "code": "xxx", "error": "xxx", "meta": { "request_id": "xxx" } }

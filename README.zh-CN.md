@@ -18,7 +18,7 @@ MatchCoreArena Server 是 MatchCore Arena 生态的匹配与结算核心，为�
 ## 进一步了解
 
 - [Armorial Wiki](https://wiki.mcnb.dev/) — 生态文档
-- [Armorial Contract](https://github.com/CoreMatch/HA-Contract) — 接口契约
+- [Armorial Contract](https://github.com/CoreMatch/MC-Contract) — 接口契约
 - [MatchCore 官网](https://mcnb.dev/) — Arena 概览
 - [Armorial](https://auth.mcnb.dev/) — 账号与身份服务
 - [Arena 状态](https://arena.mcnb.dev/api/status) — 实时服务状态

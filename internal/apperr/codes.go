@@ -2,7 +2,7 @@
 //
 // 命名规则：
 //   - 业务错误码使用 lower_snake_case，前缀 mca_ 表示本服务命名空间。
-//   - 复用 HA-Contract 中已有的 OAuth/通用错误码（oauth_* / internal_error）。
+//   - 复用 MC-Contract 中已有的 OAuth/通用错误码（oauth_* / internal_error）。
 package apperr
 
 import (
@@ -14,7 +14,7 @@ import (
 type Code string
 
 const (
-	// 复用 HA-Contract 已有的错误码
+	// 复用 MC-Contract 已有的错误码
 	CodeInvalidRequest         Code = "invalid_request"
 	CodeOAuthLoginRequired     Code = "oauth_login_required"
 	CodeOAuthInsufficientScope Code = "oauth_insufficient_scope"

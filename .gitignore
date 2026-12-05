@@ -18,7 +18,7 @@ config/config.yaml
 
 # 日志 / 临时
 *.log
-HA-Contract
+MC-Contract
 .trae
 build
 testuser.txt

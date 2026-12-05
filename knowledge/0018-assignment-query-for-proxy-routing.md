@@ -52,5 +52,5 @@ UUID was missing.
 - internal/service/match.go::Report — matchmaking_group_id persisted when provided
 - config/config.go::MatchmakingConfig — AssignmentTTLSeconds (config 1.10.0, migration injects 1800)
 - migrate/m003_assignment_link.go::applyV3 — matches.matchmaking_group_id column + idx_mm_group
-- HA-Contract docs/api/openapi/matchcorearena-business.yaml (version 1.9.1, path /api/matchmaking/assignment/{uuid}, schema MatchAssignment)
+- MC-Contract docs/api/openapi/matchcorearena-business.yaml (version 1.9.1, path /api/matchmaking/assignment/{uuid}, schema MatchAssignment)
 - test/e2e/e2e_test.go::TestMatchCoreE2E — "assignment query for proxy routing" subtest (valid / consumed / 403 / unknown-uuid answers assigned:false)

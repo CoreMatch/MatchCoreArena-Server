@@ -401,7 +401,7 @@ func (c *Client) LookupUserByUsername(username string) (uid int64, uname string,
 
 // LookupUserByUUID 通过 UUID 查找 HRPAuth 用户并获取 UID。
 // 调用已缔约的 ops 级服务间接点 GET /services/users/{uuid}
-// （契约：HA-Contract docs/api/openapi/hrpauth-business.yaml
+// （契约：MC-Contract docs/api/openapi/hrpauth-business.yaml
 // /services/users/{uuid}；服务调用关系见 docs/dev/HRPAuth/tokens.md），
 // 携带 client_credentials 换取的服务令牌（见 serviceToken）。
 //

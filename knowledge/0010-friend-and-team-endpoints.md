@@ -42,7 +42,7 @@ the contract.
   pointer, so the contract-valid `role: 0` (demote vice-leader) is no
   longer misread as a missing field. Without this fix, plain-member adds
   and demotions were unreachable over HTTP.
-- HA-Contract bumped to v1.14.0 for these endpoints: the "Currently
+- MC-Contract bumped to v1.14.0 for these endpoints: the "Currently
   unimplemented" description lines and extra `'501'` response entries were
   removed; the existing success-code and shape definitions were already
   correct and required no change.
@@ -67,4 +67,4 @@ the contract.
 - api/handler/team.go — all seven team methods call real svc methods; role binding is pointer-based (0-value safe)
 - migrate/migrations/baseline.sql — friends/teams/team_members tables unchanged
 - test/e2e/e2e_test.go — "friend CRUD" and "team CRUD" subtests (MariaDB, run via test/e2e/run-e2e.sh)
-- Contract HA-Contract/docs/api/openapi/matchcorearena-business.yaml — version 1.14.0, no unimplemented note
+- Contract MC-Contract/docs/api/openapi/matchcorearena-business.yaml — version 1.14.0, no unimplemented note

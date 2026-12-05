@@ -25,7 +25,7 @@ internal identity key and a way to bridge the two identifier spaces.
   caches the issued `client_credentials` service token and refreshes it
   before expiry. This design exists because HRPAuth
   never implemented the user-facing `POST /user/lookup-uuid` originally
-  assumed (HA-Contract knowledge/0006), so resolution uses the contracted
+  assumed (MC-Contract knowledge/0006), so resolution uses the contracted
   service endpoint under a service identity instead. Credential or token
   failures surface as the typed `ErrServiceAuth`, an unknown UUID keeps the
   `ErrUserNotFound` semantics.

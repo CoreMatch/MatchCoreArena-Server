@@ -18,7 +18,7 @@ MatchCoreArena Server is the matchmaking and settlement core for the MatchCore A
 ## Learn more
 
 - [Armorial Wiki](https://wiki.mcnb.dev/) — ecosystem documentation
-- [Armorial Contract](https://github.com/CoreMatch/HA-Contract) — interface contracts
+- [Armorial Contract](https://github.com/CoreMatch/MC-Contract) — interface contracts
 - [MatchCore Portal](https://mcnb.dev/) — Arena overview
 - [Armorial](https://auth.mcnb.dev/) — accounts and identity services
 - [Arena status](https://arena.mcnb.dev/api/status) — live service status

@@ -62,5 +62,5 @@ known to be free when the players arrive.
 - internal/service/matchmaking.go::Assignment — room lookup and no_room_available
 - internal/service/matchmaking.go::attachRoomsAndJoinTargets — status enrichment
 - internal/service/match.go::Report — settlement releases the binding
-- HA-Contract docs/api/openapi/matchcorearena-business.yaml (version 1.10.0, MatchAssignment.room/reason, FormedGroup.room)
+- MC-Contract docs/api/openapi/matchcorearena-business.yaml (version 1.10.0, MatchAssignment.room/reason, FormedGroup.room)
 - test/e2e/e2e_test.go::TestMatchCoreE2E — "room reservation contention and settlement release" subtest
