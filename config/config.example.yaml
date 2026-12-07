@@ -1,7 +1,7 @@
 # MatchCoreArena-Server 应用配置模板
 # 复制为 config.yaml 后按需修改；版本变更由 config 包自动迁移。
 
-version: "1.13.0"
+version: "1.14.0"
 
 server:
   host: "0.0.0.0"
@@ -91,6 +91,13 @@ matchmaking:
   join_target:
     host: ""
     port: 0
+
+  # Enable only on an inventory served by BedwarsRel-MCA with room events enabled.
+  # bedwars:
+  #   public_join_target:
+  #     host: "play.example.com"
+  #     port: 25565
+  #   game_version: "1.8.8"
 
 # 排行榜展示配置（纯展示：不参与结算、不引入赛季）。
 ranking:

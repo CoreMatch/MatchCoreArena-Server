@@ -27,7 +27,7 @@ import (
 //  1. 将 CurrentVersion 提升到新版本；
 //  2. 在 migrations 列表中追加对应的迁移函数；
 //  3. 在 config.example.yaml 中同步更新。
-const CurrentVersion = "1.13.0"
+const CurrentVersion = "1.14.0"
 
 // AppConfig 应用配置根结构。
 type AppConfig struct {
@@ -72,12 +72,12 @@ type RankTier struct {
 // 即预占一个房间（逻辑占位 + TTL），分配响应携带"子服地址 + 房间"；
 // 清单缺省（未配置）时保持 1.9.x 行为：成局不预占房间、无 room 字段。
 type MatchmakingConfig struct {
-	Enabled                     bool             `yaml:"enabled"`
-	TickSeconds                 int              `yaml:"tick_seconds"`
-	QueueTimeoutSeconds         int              `yaml:"queue_timeout_seconds"`
-	BaseRatingWindow            int              `yaml:"base_rating_window"`
-	RatingWindowGrowthPerMinute int              `yaml:"rating_window_growth_per_minute"`
-	MaxRatingWindow             int              `yaml:"max_rating_window"`
+	Enabled                     bool `yaml:"enabled"`
+	TickSeconds                 int  `yaml:"tick_seconds"`
+	QueueTimeoutSeconds         int  `yaml:"queue_timeout_seconds"`
+	BaseRatingWindow            int  `yaml:"base_rating_window"`
+	RatingWindowGrowthPerMinute int  `yaml:"rating_window_growth_per_minute"`
+	MaxRatingWindow             int  `yaml:"max_rating_window"`
 	// AssignmentTTLSeconds 成局分配有效期（秒，契约 1.9.0 的代理路由端点
 	// GET /api/matchmaking/assignment/{uuid} 用）：formed_at 距今超过该值
 	// 的成局不再视为有效分配。
@@ -91,9 +91,16 @@ type MatchmakingConfig struct {
 	PartyInviteTTLSeconds int `yaml:"party_invite_ttl_seconds"`
 	// Servers 子服→房间静态清单。nil（未配置）= 不启用房间层，
 	// 显式空列表视为非法配置拒绝启动。
-	Servers    []MatchServer      `yaml:"servers,omitempty"`
-	Modes      []MatchMode        `yaml:"modes"`
-	JoinTarget JoinTargetConfig   `yaml:"join_target"`
+	Servers    []MatchServer    `yaml:"servers,omitempty"`
+	Modes      []MatchMode      `yaml:"modes"`
+	JoinTarget JoinTargetConfig `yaml:"join_target"`
+	BedWars    *BedWarsConfig   `yaml:"bedwars,omitempty"`
+}
+
+// BedWarsConfig enables confirmed admission and reconnects for the configured room inventory.
+type BedWarsConfig struct {
+	PublicJoinTarget JoinTargetConfig `yaml:"public_join_target"`
+	GameVersion      string           `yaml:"game_version"`
 }
 
 // MatchServer 房间清单中的一个子服：名称、地址与其名下房间列表。
@@ -353,12 +360,12 @@ var migrations = []migration{
 			}
 			if _, ok := in["matchmaking"]; !ok {
 				in["matchmaking"] = map[string]any{
-					"enabled":                          true,
-					"tick_seconds":                     1,
-					"queue_timeout_seconds":            300,
-					"base_rating_window":               200,
-					"rating_window_growth_per_minute":  100,
-					"max_rating_window":                1000,
+					"enabled":                         true,
+					"tick_seconds":                    1,
+					"queue_timeout_seconds":           300,
+					"base_rating_window":              200,
+					"rating_window_growth_per_minute": 100,
+					"max_rating_window":               1000,
 					"modes": []any{
 						map[string]any{"match_type": "1v1", "team_sizes": []any{1, 1}},
 						map[string]any{"match_type": "2v2", "team_sizes": []any{2, 2}},
@@ -455,6 +462,14 @@ var migrations = []migration{
 				report["duration_tolerance_seconds"] = 2
 			}
 			in["report"] = report
+			return in, nil
+		},
+	},
+	{
+		from: "1.13.0",
+		to:   "1.14.0",
+		run: func(in rawConfig) (rawConfig, error) {
+			// Managed BedWars rooms are enabled by an explicit bedwars block.
 			return in, nil
 		},
 	},
@@ -672,6 +687,17 @@ func validate(cfg *AppConfig) error {
 	// port 必须为合法端口。
 	if mm.JoinTarget.Configured() && (mm.JoinTarget.Port <= 0 || mm.JoinTarget.Port > 65535) {
 		return fmt.Errorf("matchmaking.join_target.port 非法: %d（配置 host 时端口必须在 1-65535）", mm.JoinTarget.Port)
+	}
+	if bw := mm.BedWars; bw != nil {
+		if !mm.Enabled || !mm.RoomInventoryEnabled() {
+			return errors.New("matchmaking.bedwars requires enabled matchmaking and a room inventory")
+		}
+		if !bw.PublicJoinTarget.Configured() || bw.PublicJoinTarget.Port < 1 || bw.PublicJoinTarget.Port > 65535 {
+			return errors.New("matchmaking.bedwars.public_join_target requires a host and a valid port")
+		}
+		if len(bw.GameVersion) == 0 || len(bw.GameVersion) > 32 || strings.Trim(bw.GameVersion, "0123456789abcdefghijklmnopqrstuvwxyz.-+") != "" {
+			return errors.New("invalid matchmaking.bedwars.game_version")
+		}
 	}
 	// ranking.tiers 校验（1.9.0+）：纯展示配置，可为空；配置则名称必填、
 	// 分数下限非负。
