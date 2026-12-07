@@ -46,26 +46,28 @@ const (
 // uuid→uid 映射（HRPAuth stub 解析用）。
 // 101/102 评分结算与批量；103/104 平局与兼容形状；105/106 单人匹配
 // 与 game_id 幂等；107-110 组队匹配；111-114 房间预占竞争
-//（全部 0 分起步，分差在基础窗口内）。
+// （全部 0 分起步，分差在基础窗口内）。
 var e2eUsers = map[string]int64{
-	"e2e-uuid-1":  101,
-	"e2e-uuid-2":  102,
-	"e2e-uuid-3":  103,
-	"e2e-uuid-4":  104,
-	"e2e-uuid-5":  105,
-	"e2e-uuid-6":  106,
-	"e2e-uuid-7":  107,
-	"e2e-uuid-8":  108,
-	"e2e-uuid-9":  109,
-	"e2e-uuid-10": 110,
-	"e2e-uuid-11": 111,
-	"e2e-uuid-12": 112,
-	"e2e-uuid-13": 113,
-	"e2e-uuid-14": 114,
-	"e2e-uuid-15": 115,
-	"e2e-uuid-16": 116,
-	"e2e-uuid-17": 117,
-	"e2e-uuid-18": 118,
+	"10000000000040008000000000000001": 201,
+	"10000000000040008000000000000002": 202,
+	"e2e-uuid-1":                       101,
+	"e2e-uuid-2":                       102,
+	"e2e-uuid-3":                       103,
+	"e2e-uuid-4":                       104,
+	"e2e-uuid-5":                       105,
+	"e2e-uuid-6":                       106,
+	"e2e-uuid-7":                       107,
+	"e2e-uuid-8":                       108,
+	"e2e-uuid-9":                       109,
+	"e2e-uuid-10":                      110,
+	"e2e-uuid-11":                      111,
+	"e2e-uuid-12":                      112,
+	"e2e-uuid-13":                      113,
+	"e2e-uuid-14":                      114,
+	"e2e-uuid-15":                      115,
+	"e2e-uuid-16":                      116,
+	"e2e-uuid-17":                      117,
+	"e2e-uuid-18":                      118,
 }
 
 // userToken 返回 uid 对应的玩家令牌（stub /user 识别）。
@@ -107,6 +109,24 @@ func startStubHRPAuth(t *testing.T) *httptest.Server {
 			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(fmt.Sprintf(`{"success":true,"data":{"uid":%d,"uuid":%q}}`, uid, uuid)))
+		case r.URL.Path == "/internal/verify-token":
+			if r.Header.Get("Authorization") != "Bearer svc-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			var body struct {
+				Token string `json:"token"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var uid int64
+			if _, err := fmt.Sscanf(body.Token, "user-token-%d", &uid); err != nil || uid < 201 || uid > 202 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"success":true,"data":{"uid":%d,"uuid":"1000000000004000800000000000000%d"}}`, uid, uid-200)
 		case r.URL.Path == "/user":
 			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			var uid int64
@@ -177,7 +197,7 @@ func resetDatabase(t *testing.T, dsn string) {
 }
 
 // setupEnv 装配端到端环境。
-func setupEnv(t *testing.T) *e2eEnv {
+func setupEnv(t *testing.T, configure ...func(*config.AppConfig)) *e2eEnv {
 	t.Helper()
 
 	dsn := os.Getenv("MCA_E2E_MYSQL_DSN")
@@ -186,18 +206,6 @@ func setupEnv(t *testing.T) *e2eEnv {
 	}
 	resetDatabase(t, dsn)
 
-	// 执行内嵌 baseline 迁移（空库）。
-	cfg := migrate.Config{DBHost: "127.0.0.1", DBPort: "13306", DBUser: "mca", DBPassword: "mca-e2e-pass", DBName: "mca_e2e"}
-	if v := os.Getenv("MCA_E2E_DB_USER"); v != "" {
-		cfg.DBUser = v
-	}
-	if v := os.Getenv("MCA_E2E_DB_PASSWORD"); v != "" {
-		cfg.DBPassword = v
-	}
-	if err := migrate.RunMigrations(&cfg); err != nil {
-		t.Fatalf("执行 baseline 迁移失败: %v", err)
-	}
-
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		t.Fatalf("打开数据库失败: %v", err)
@@ -205,6 +213,9 @@ func setupEnv(t *testing.T) *e2eEnv {
 	t.Cleanup(func() { _ = db.Close() })
 	if err := db.Ping(); err != nil {
 		t.Fatalf("数据库 Ping 失败: %v", err)
+	}
+	if err := migrate.ApplyMigrations(context.Background(), db); err != nil {
+		t.Fatalf("执行 baseline 迁移失败: %v", err)
 	}
 
 	stub := startStubHRPAuth(t)
@@ -216,7 +227,7 @@ func setupEnv(t *testing.T) *e2eEnv {
 	// tokens.yaml：match-reporter 静态服务令牌（真实部署同构，OPS 级）。
 	tokensPath := filepath.Join(t.TempDir(), "tokens.yaml")
 	tokensContent := "tokens:\n  match-reporter:\n    token: " + reporterToken +
-		"\n    uid: -100\n    scopes:\n      - \"match:report\"\n      - \"user:read\"\n"
+		"\n    uid: -100\n    scopes:\n      - \"match:report\"\n      - \"user:read\"\n      - \"bedwars:room:e2e-sub-1\"\n"
 	if err := os.WriteFile(tokensPath, []byte(tokensContent), 0644); err != nil {
 		t.Fatalf("写入 tokens.yaml 失败: %v", err)
 	}
@@ -239,8 +250,8 @@ func setupEnv(t *testing.T) *e2eEnv {
 				{MatchType: "1v1", TeamSizes: []int{1, 1}},
 				{MatchType: "2v2", TeamSizes: []int{2, 2}},
 			},
-			AssignmentTTLSeconds: 1800,
-			JoinTarget:           config.JoinTargetConfig{Host: "e2e-game.example.com", Port: 25565},
+			AssignmentTTLSeconds:      1800,
+			JoinTarget:                config.JoinTargetConfig{Host: "e2e-game.example.com", Port: 25565},
 			RoomReservationTTLSeconds: 1800,
 			// 邀请 TTL 取 2s：主流程毫秒内完成不受影响，过期路径
 			// sleep 后即可验证。
@@ -264,6 +275,9 @@ func setupEnv(t *testing.T) *e2eEnv {
 		Report: config.ReportConfig{DurationToleranceSeconds: 2},
 	}
 
+	for _, apply := range configure {
+		apply(&appCfg)
+	}
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api.Register(r, db, authClient, verifier, nil, "e2e", appCfg)
