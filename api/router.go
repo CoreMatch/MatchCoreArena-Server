@@ -26,7 +26,7 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 	userSvc := service.NewUserService(db)
 	friendSvc := service.NewFriendService(db)
 	teamSvc := service.NewTeamService(db)
-	matchSvc := service.NewMatchService(db, oauthClient, rdb, appCfg.Report.DurationToleranceSeconds)
+	matchSvc := service.NewMatchService(db, oauthClient, rdb, appCfg.Report.DurationToleranceSeconds, appCfg.Matchmaking.BedWars != nil)
 	rankingSvc := service.NewRankingService(db)
 	seasonSvc := service.NewSeasonService(db)
 	maintenanceSvc := service.NewMaintenanceService(db)
@@ -42,6 +42,7 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 	seasonH := handler.NewSeasonHandler(seasonSvc)
 	maintenanceH := handler.NewMaintenanceHandler(maintenanceSvc)
 	matchmakingH := handler.NewMatchmakingHandler(matchmakingSvc)
+	bedWarsH := handler.NewBedWarsHandler(matchmakingSvc)
 	metricsH := handler.NewMetricsHandler(matchmakingSvc)
 
 	// 公开端点。/api/status 是全仓唯一开放跨域读取的路由（收紧白名单，
@@ -105,6 +106,9 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 		api.DELETE("/matchmaking/leave", matchmakingH.Leave)
 		api.GET("/matchmaking/status", matchmakingH.Status)
 		api.GET("/matchmaking/assignment/:uuid", matchmakingH.Assignment) // 仅 OPS（handler 内门控）
+		api.GET("/matchmaking/rejoin/:groupId", bedWarsH.Rejoin)
+		api.GET("/matchmaking/rooms/:server", bedWarsH.Rooms)
+		api.POST("/matchmaking/rooms/:server/events", bedWarsH.Event)
 		// 组队同意机制（契约 1.11.0）：邀请-接受状态机
 		api.POST("/matchmaking/invites", matchmakingH.Invite)
 		api.GET("/matchmaking/invites", matchmakingH.MyInvites)

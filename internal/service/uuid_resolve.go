@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -23,6 +24,10 @@ func resolveUUID(ctx context.Context, client *auth.Client, redis *goredis.Client
 	}
 
 	uid, err := client.LookupUserByUUID(ctx, uuid)
+	if err == auth.ErrUserNotFound && roomEventIDPattern.MatchString(uuid) {
+		// Bukkit formats UUIDs with hyphens; Armorial's Core UUIDs are compact.
+		uid, err = client.LookupUserByUUID(ctx, strings.ToLower(strings.ReplaceAll(uuid, "-", "")))
+	}
 	if err != nil {
 		return 0, err
 	}

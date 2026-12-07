@@ -66,10 +66,13 @@ type QueueStats struct {
 
 // MatchmakingStatus 用户当前匹配状态。
 type MatchmakingStatus struct {
-	InQueue      bool          `json:"in_queue"`
-	QueueEntry   *QueueEntry   `json:"queue_entry,omitempty"`
-	RecentGroups []FormedGroup `json:"recent_groups"`
-	QueueStats   QueueStats    `json:"queue_stats"`
+	InQueue          bool                  `json:"in_queue"`
+	QueueEntry       *QueueEntry           `json:"queue_entry,omitempty"`
+	RecentGroups     []FormedGroup         `json:"recent_groups"`
+	QueueStats       QueueStats            `json:"queue_stats"`
+	ActiveAssignment *ActiveRoomAssignment `json:"active_assignment,omitempty"`
+	BedWarsRooms     bool                  `json:"bedwars_rooms,omitempty"`
+	BedWarsGroupID   int64                 `json:"bedwars_group_id,omitempty"`
 }
 
 // MatchAssignment 玩家当前的成局分配（代理路由用，契约
@@ -91,6 +94,9 @@ type MatchAssignment struct {
 	// arena/游戏名），按静态清单解析。
 	Room       string      `json:"room,omitempty"`
 	JoinTarget *JoinTarget `json:"join_target,omitempty"`
+	Server     string      `json:"server,omitempty"`
+	RoomState  string      `json:"room_state,omitempty"`
+	RosterSize int         `json:"roster_size,omitempty"`
 }
 
 // AssignmentReasonNoRoom 有效成局但无法提供房间（预占过期/清单变更）。
@@ -158,7 +164,7 @@ type matchmakingService struct {
 // NewMatchmakingService 创建 MatchmakingService 实例。
 // authClient/redis 用于组队入队时的 UUID→uid 解析（与对局上报同一
 // 信任边界：uid 只来自 HRPAuth 解析结果）。
-func NewMatchmakingService(db *sql.DB, cfg config.MatchmakingConfig, authClient *auth.Client, redis *goredis.Client) MatchmakingService {
+func NewMatchmakingService(db *sql.DB, cfg config.MatchmakingConfig, authClient *auth.Client, redis *goredis.Client) *matchmakingService {
 	return &matchmakingService{db: db, cfg: cfg, authClient: authClient, redis: redis}
 }
 
@@ -191,6 +197,9 @@ func (s *matchmakingService) Join(ctx context.Context, uid int64, matchType stri
 
 	if len(partyMembers) > 0 {
 		return s.joinAsParty(ctx, uid, mode, partyMembers)
+	}
+	if err := s.rejectActiveRoom(ctx, uid); err != nil {
+		return nil, err
 	}
 
 	if in, _, err := s.partyOf(ctx, uid); err != nil {
@@ -249,6 +258,9 @@ func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, m
 				return nil, apperr.New(apperr.CodeOAuthHRPAuthDown,
 					fmt.Sprintf("解析队伍成员 (uuid: %s) 身份失败", uuid))
 			}
+		}
+		if err := s.rejectActiveRoom(ctx, memberUID); err != nil {
+			return nil, err
 		}
 		uids = append(uids, memberUID)
 	}
@@ -742,6 +754,23 @@ func (s *matchmakingService) Status(ctx context.Context, uid int64) (*Matchmakin
 		return nil, err
 	}
 	st.QueueStats = stats
+	if s.cfg.BedWars != nil {
+		row, err := s.activeBedWarsRoom(ctx, uid)
+		if err != nil {
+			return nil, err
+		}
+		st.BedWarsRooms = true
+		st.ActiveAssignment = s.desktopRoom(row)
+		if row != nil {
+			st.BedWarsGroupID = row.groupID
+		} else {
+			err := s.db.QueryRowContext(ctx, `SELECT group_id FROM matchmaking_active_room_members WHERE user_uid = ?`, uid).
+				Scan(&st.BedWarsGroupID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
+	}
 	return st, nil
 }
 
@@ -897,6 +926,24 @@ func (s *matchmakingService) Assignment(ctx context.Context, uuid string) (*Matc
 	}
 
 	var groupID int64
+	if s.cfg.BedWars != nil {
+		row, err := s.activeBedWarsRoom(ctx, uid)
+		if err != nil {
+			return nil, err
+		}
+		if row == nil {
+			return &MatchAssignment{}, nil
+		}
+		srv, ok := s.cfg.FindServer(row.server)
+		if !ok {
+			return &MatchAssignment{Reason: AssignmentReasonNoRoom}, nil
+		}
+		return &MatchAssignment{
+			Assigned: true, GroupID: row.groupID, MatchType: row.matchType, FormedAt: row.formedAt,
+			TeamID: row.team, Room: row.room, Server: row.server, RoomState: row.state, RosterSize: row.rosterSize,
+			JoinTarget: &JoinTarget{Host: srv.Host, Port: srv.Port},
+		}, nil
+	}
 	var matchType, formedAt, teamID string
 	err = s.db.QueryRowContext(ctx,
 		`SELECT g.id, g.match_type, g.formed_at, gm.team_id
@@ -1056,7 +1103,8 @@ func (e *MatchmakingEngine) Tick(ctx context.Context) error {
 	// 与引擎其余时序同口径）。
 	if e.cfg.RoomInventoryEnabled() {
 		relRes, err := e.db.ExecContext(ctx,
-			"DELETE FROM matchmaking_room_bindings WHERE TIMESTAMPDIFF(SECOND, reserved_at, NOW()) >= ?",
+			`DELETE FROM matchmaking_room_bindings WHERE TIMESTAMPDIFF(SECOND, reserved_at, NOW()) >= ?
+			 AND group_id NOT IN (SELECT group_id FROM matchmaking_room_lifecycle)`,
 			e.cfg.RoomReservationTTLSeconds,
 		)
 		if err != nil {
@@ -1064,6 +1112,11 @@ func (e *MatchmakingEngine) Tick(ctx context.Context) error {
 		}
 		if n, err := relRes.RowsAffected(); err == nil && n > 0 {
 			metrics.Default.Inc(metrics.RoomsExpiredTotal, n)
+		}
+	}
+	if e.cfg.BedWars != nil {
+		if err := e.expireBedWarsRooms(ctx); err != nil {
+			return err
 		}
 	}
 	for _, mode := range e.cfg.Modes {
@@ -1299,6 +1352,20 @@ func (e *MatchmakingEngine) commitGroup(ctx context.Context, mode config.MatchMo
 	// 无房可占则整局回滚（队列行随之恢复），玩家留待下轮。
 	if e.cfg.RoomInventoryEnabled() {
 		if err := e.reserveRoom(ctx, tx, groupID, mode); err != nil {
+			return err
+		}
+	}
+	if e.cfg.BedWars != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO matchmaking_room_lifecycle (group_id, join_deadline)
+			VALUES (?, NOW() + INTERVAL 5 MINUTE)`, groupID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO matchmaking_active_room_members (user_uid, group_id)
+			SELECT user_uid, group_id FROM matchmaking_group_members WHERE group_id = ? ORDER BY user_uid`, groupID); err != nil {
+			var dup *gomysql.MySQLError
+			if errors.As(err, &dup) && dup.Number == 1062 {
+				return errNoRoomAvailable
+			}
 			return err
 		}
 	}

@@ -172,16 +172,18 @@ type matchService struct {
 	// durationTolerance 正数 duration_seconds 与时间戳跨度之差的容差
 	//（秒，契约 1.13.0；配置 report.duration_tolerance_seconds，缺省 2）。
 	durationTolerance int
+	bedWarsRooms      bool
 }
 
 // NewMatchService 创建 MatchService 实例。durationTolerance 为 duration
 // 一致性容差（秒）。
-func NewMatchService(db *sql.DB, authClient *auth.Client, redis *goredis.Client, durationTolerance int) MatchService {
+func NewMatchService(db *sql.DB, authClient *auth.Client, redis *goredis.Client, durationTolerance int, bedWarsRooms ...bool) MatchService {
 	return &matchService{
 		db:                db,
 		authClient:        authClient,
 		redis:             redis,
 		durationTolerance: durationTolerance,
+		bedWarsRooms:      len(bedWarsRooms) > 0 && bedWarsRooms[0],
 	}
 }
 
@@ -469,6 +471,29 @@ func (s *matchService) Report(ctx context.Context, reporterUID int64, in TeamRep
 		return nil, false, fmt.Errorf("开启事务失败: %w", err)
 	}
 	defer tx.Rollback()
+	managedRoom, resetConfirmed := false, false
+	if s.bedWarsRooms && in.MatchmakingGroupID > 0 {
+		var state string
+		err := tx.QueryRowContext(ctx, `SELECT state, reset_confirmed FROM matchmaking_room_lifecycle
+			WHERE group_id = ? FOR UPDATE`, in.MatchmakingGroupID).Scan(&state, &resetConfirmed)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, err
+		}
+		managedRoom = err == nil
+		if managedRoom && state != roomRunning {
+			if state == roomFinished && in.GameID != "" {
+				_ = tx.Rollback()
+				existing, existingHash, found, replayErr := s.findByGameID(ctx, in.GameID)
+				if replayErr != nil {
+					return nil, false, replayErr
+				}
+				if found && existingHash == hash {
+					return existing, true, nil
+				}
+			}
+			return nil, false, apperr.New(apperr.CodeMCABedWarsRoomInactive, "BedWars group is not an active, unsettled game")
+		}
+	}
 
 	// 0. 事务内解析当前赛季（契约 1.12.0 手动更季）：整局结算用同一
 	// 赛季快照，更季与结算的先后顺序由事务隔离自然定序。
@@ -693,12 +718,23 @@ func (s *matchService) Report(ctx context.Context, reporterUID int64, in TeamRep
 		if err := s.applyPartySharing(ctx, tx, in.MatchmakingGroupID, settles); err != nil {
 			return nil, false, err
 		}
-		relRes, err := tx.ExecContext(ctx,
-			"DELETE FROM matchmaking_room_bindings WHERE group_id = ?", in.MatchmakingGroupID)
-		if err != nil {
-			return nil, false, fmt.Errorf("释放房间预占失败: %w", err)
+		if managedRoom {
+			if _, err := tx.ExecContext(ctx, `UPDATE matchmaking_room_lifecycle
+				SET state = 'finished', revision = revision + 1 WHERE group_id = ?`, in.MatchmakingGroupID); err != nil {
+				return nil, false, err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM matchmaking_active_room_members WHERE group_id = ?`, in.MatchmakingGroupID); err != nil {
+				return nil, false, err
+			}
 		}
-		roomsReleased, _ = relRes.RowsAffected()
+		if !managedRoom || resetConfirmed {
+			relRes, err := tx.ExecContext(ctx,
+				"DELETE FROM matchmaking_room_bindings WHERE group_id = ?", in.MatchmakingGroupID)
+			if err != nil {
+				return nil, false, fmt.Errorf("释放房间预占失败: %w", err)
+			}
+			roomsReleased, _ = relRes.RowsAffected()
+		}
 	}
 
 	// 6. 应用积分变动并写入参与者明细/排行榜。
