@@ -454,6 +454,46 @@ func (c *Client) LookupUserByUUID(ctx context.Context, uuid string) (int64, erro
 	}
 }
 
+// LookupTokenUUID resolves the caller's Core UUID using the existing OPS contract.
+func (c *Client) LookupTokenUUID(ctx context.Context, userToken string, uid int64) (string, error) {
+	serviceToken, err := c.serviceToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(map[string]string{"token": userToken})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/internal/verify-token", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+serviceToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", ErrUpstream
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", ErrUpstream
+	}
+	var result struct {
+		Data struct {
+			UID       int64  `json:"uid"`
+			UUID      string `json:"uuid"`
+			IsService bool   `json:"is_service"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&result); err != nil {
+		return "", ErrUpstream
+	}
+	if result.Data.UID != uid || result.Data.IsService || result.Data.UUID == "" {
+		return "", ErrTokenInvalid
+	}
+	return result.Data.UUID, nil
+}
+
 // tokenResponse 是 HRPAuth /oauth/token 和 /totp/verify 的通用响应。
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`

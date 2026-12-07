@@ -42,6 +42,7 @@ const (
 	CodeMCANotImplemented      Code = "mca_not_implemented"
 	CodeMCAReportInconsistent  Code = "mca_report_inconsistent"
 	CodeMCAGameIDConflict      Code = "mca_game_id_conflict"
+	CodeMCABedWarsRoomInactive Code = "mca_bedwars_room_inactive"
 	CodeMCAPartyAlreadyInParty Code = "mca_party_already_in_party"
 	CodeMCAPartyFull           Code = "mca_party_full"
 	CodeMCARankingNotFound     Code = "mca_ranking_not_found"
@@ -86,6 +87,7 @@ var codeHTTPMap = map[Code]int{
 	CodeMCANotImplemented:      http.StatusNotImplemented,
 	CodeMCAReportInconsistent:  http.StatusBadRequest,
 	CodeMCAGameIDConflict:      http.StatusConflict,
+	CodeMCABedWarsRoomInactive: http.StatusConflict,
 	CodeMCAPartyAlreadyInParty: http.StatusConflict,
 	CodeMCAPartyFull:           http.StatusConflict,
 	CodeMCARankingNotFound:     http.StatusNotFound,
