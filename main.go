@@ -26,6 +26,13 @@ func main() {
 	}
 	log.Printf("应用配置加载完成，当前版本: %s", appCfg.Version)
 
+	if id, secret := os.Getenv("MCA_CLIENT_ID"), os.Getenv("MCA_CLIENT_SECRET"); id != "" || secret != "" {
+		if id == "" || secret == "" {
+			log.Fatal("MCA_CLIENT_ID and MCA_CLIENT_SECRET must be supplied together")
+		}
+		appCfg.Auth.HRPAuth.ServiceClientID, appCfg.Auth.HRPAuth.ServiceClientSecret = id, secret
+	}
+
 	// 2. 使用应用配置构建数据库迁移配置
 	migrateCfg := &migrate.Config{
 		DBHost:     appCfg.Database.Host,
