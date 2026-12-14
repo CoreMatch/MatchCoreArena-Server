@@ -23,6 +23,17 @@ MatchCoreArena Server is the matchmaking and settlement core for the MatchCore A
 - [Armorial](https://auth.mcnb.dev/) — accounts and identity services
 - [Arena status](https://arena.mcnb.dev/api/status) — live service status
 
+## Build and configure
+
+Use the Go version in [go.mod](go.mod).
+
+```bash
+go test ./...
+go build -o mca .
+```
+
+Use [the YAML example](config/config.example.yaml) to prepare local settings. The binary reads `config/config.yaml` by default. Set `CONFIG_PATH` to load a different file. Configure MySQL, Redis, Armorial, and service credentials before starting the server. [The token file example](config/tokens.yaml.example) shows the structure for service tokens.
+
 ## Runtime boundary
 
 Requires MySQL as the source of truth, Redis for caching, and a reachable Armorial service. It does not provide anti-cheat or guarantee fairness or capacity at any scale.

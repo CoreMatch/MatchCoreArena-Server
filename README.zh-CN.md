@@ -23,6 +23,17 @@ MatchCoreArena Server 是 MatchCore Arena 生态的匹配与结算核心，为�
 - [Armorial](https://auth.mcnb.dev/) — 账号与身份服务
 - [Arena 状态](https://arena.mcnb.dev/api/status) — 实时服务状态
 
+## 构建与配置
+
+使用 [go.mod](go.mod) 指定的 Go 版本。
+
+```bash
+go test ./...
+go build -o mca .
+```
+
+参考 [YAML 示例](config/config.example.yaml)准备本地配置。二进制默认读取 `config/config.yaml`，可通过 `CONFIG_PATH` 指定其他路径。启动前配置 MySQL、Redis、Armorial 和服务凭据。服务令牌的文件结构见[令牌示例](config/tokens.yaml.example)。
+
 ## 运行边界
 
 需要 MySQL 作为事实来源、Redis 提供缓存，并依赖可访问的 Armorial 服务。本项目不提供反作弊，也不保证公平性或任何规模下的承载能力。
