@@ -70,11 +70,23 @@ facts:
   static_assets: ""
 
 baremetal:
+  # 受保护路径（契约 1.19.0 / 规格 §9 D4）：交付物替换前捕获为基线快照，相对
+  # 安装根 /www/wwwroot/mca。facts.data_dirs 为空（状态在 MySQL），配置在 config/
+  # 子目录：只登记两个在册文件，不整树声明——盘上 config/ 共 40M，其中 41MB 的
+  # HAygg 是历史误放副本（不是本服务产物），整树声明会把它一并写进每份快照。
+  # tokens.yaml 未登记进 facts.config（清单待补项，见台账第三段附注），但它是
+  # 服务在册鉴权配置，随基线保全。
+  # 不纳入：current/、releases/、incoming/、.cupbearer*（编排器自有布局与记账）。
+  protected_paths:
+    - config/config.yaml
+    - config/tokens.yaml
   process:
     manager: aapanel
-    # 守卫纳管（orchestration.panel_guard.enabled 时生效）：面板项目名沿用
-    # project=mca-server，project_exe 必须指向 <root>/current/mca。
-    panel: {}
+    # 守卫纳管（orchestration.panel_guard.enabled 时生效）：面板 Go 项目名是
+    # `mca_server`（宝塔 sites 表实测，下划线，不等于清单项目名 mca-server），
+    # project_exe 必须指向 <root>/current/mca。
+    panel:
+      project_name: mca_server
   install:
     # PROD-FILEREFRESH-20261107 §1：二进制在位路径 /www/wwwroot/mca/mca
     root: /www/wwwroot/mca

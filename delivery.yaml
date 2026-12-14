@@ -27,7 +27,8 @@ projects:
       install_root: /www/wwwroot/mca
       work_dir: ""
       binary_name: mca
-      panel_name: mca-server
+      # 宝塔 Go 项目名实测是下划线（sites 表），不等于 service_id；守卫按此名调用面板接口。
+      panel_name: mca_server
       ports:
         - {name: http, port: 9178}
       domains: []
