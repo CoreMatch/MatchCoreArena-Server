@@ -28,6 +28,8 @@ import (
 // legacyBaselineFixture 生产旧库形状快照（见 testdata 内文件头注释）。
 const legacyBaselineFixture = "legacy_baseline_eff1784.sql"
 
+var expectedMigrationVersions = []int{1, 2, 3, 4, 5, 6, 7, 8, 9}
+
 // e2eMigrateConfig 测试库迁移配置（与 setupEnv 相同的库与环境变量覆盖）。
 func e2eMigrateConfig() *migrate.Config {
 	cfg := &migrate.Config{DBHost: "127.0.0.1", DBPort: "13306", DBUser: "mca", DBPassword: "mca-e2e-pass", DBName: "mca_e2e"}
@@ -261,7 +263,7 @@ func TestMigrationDualPathSchemaParity(t *testing.T) {
 	if err := migrate.RunMigrations(cfg); err != nil {
 		t.Fatalf("旧库升级迁移失败: %v", err)
 	}
-	assertAppliedVersions(t, db, 1, 2, 3, 4, 5, 6)
+	assertAppliedVersions(t, db, expectedMigrationVersions...)
 	assertLegacyDataPreserved(t, db)
 	upgradedFP := schemaFingerprint(t, db)
 	db.Close()
@@ -272,7 +274,7 @@ func TestMigrationDualPathSchemaParity(t *testing.T) {
 		t.Fatalf("全新库初始化迁移失败: %v", err)
 	}
 	db = openMigrationTestDB(t, dsn)
-	assertAppliedVersions(t, db, 1, 2, 3, 4, 5, 6)
+	assertAppliedVersions(t, db, expectedMigrationVersions...)
 	freshFP := schemaFingerprint(t, db)
 	db.Close()
 
@@ -308,7 +310,7 @@ func TestMigrationConcurrentInstances(t *testing.T) {
 
 	db := openMigrationTestDB(t, dsn)
 	defer db.Close()
-	assertAppliedVersions(t, db, 1, 2, 3, 4, 5, 6)
+	assertAppliedVersions(t, db, expectedMigrationVersions...)
 
 	var duplicated int
 	err := db.QueryRow(
@@ -327,8 +329,8 @@ func TestMigrationConcurrentInstances(t *testing.T) {
 			"AND TABLE_NAME LIKE 'matchmaking\\_%'").Scan(&tables); err != nil {
 		t.Fatalf("统计 matchmaking 表失败: %v", err)
 	}
-	if tables != 7 {
-		t.Errorf("matchmaking_* 表数量 = %d, 期望 7（v5 新增 matchmaking_party_invites）", tables)
+	if tables != 10 {
+		t.Errorf("matchmaking_* 表数量 = %d, 期望 10（v7 新增三个 BedWars 生命周期表）", tables)
 	}
 }
 
@@ -345,5 +347,5 @@ func TestMigrationRerunIsNoop(t *testing.T) {
 	}
 	db := openMigrationTestDB(t, dsn)
 	defer db.Close()
-	assertAppliedVersions(t, db, 1, 2, 3, 4, 5, 6)
+	assertAppliedVersions(t, db, expectedMigrationVersions...)
 }
