@@ -45,13 +45,13 @@ func newServiceFakeServer(t *testing.T, f *serviceFake) *httptest.Server {
 			body := `{"success":true,"data":{"access_token":"svc-token","expires_in":` +
 				f.expiresIn + `},"access_token":"svc-token","expires_in":` + f.expiresIn + `}`
 			_, _ = w.Write([]byte(body))
-		case r.URL.Path == "/services/users/uuid-1":
+		case r.URL.Path == "/services/users/uuid-1" || r.URL.Path == "/internal/verify-token":
 			f.lastBearer.Store(r.Header.Get("Authorization"))
 			if f.lookupCode != 0 {
 				w.WriteHeader(f.lookupCode)
-				return
+			} else {
+				w.WriteHeader(http.StatusOK)
 			}
-			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(f.lookupBody))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -68,6 +68,28 @@ func newServiceTestClient(t *testing.T, srvURL string) *Client {
 		t.Fatalf("NewClient: %v", err)
 	}
 	return cli
+}
+
+func TestLookupTokenUUIDDistinguishesTokenRejectionFromUpstreamFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code int
+		body string
+		want error
+	}{
+		{"invalid subject token", http.StatusUnauthorized, `{"success":false,"code":"oauth_invalid_grant"}`, ErrTokenInvalid},
+		{"verifier rejected", http.StatusUnauthorized, `{"success":false,"code":"oauth_login_required"}`, ErrUpstream},
+		{"malformed error", http.StatusUnauthorized, `not JSON`, ErrUpstream},
+		{"upstream unavailable", http.StatusServiceUnavailable, `{"success":false,"code":"oauth_invalid_grant"}`, ErrUpstream},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newServiceFakeServer(t, &serviceFake{lookupCode: tc.code, lookupBody: tc.body})
+			cli := newServiceTestClient(t, srv.URL)
+			if uuid, err := cli.LookupTokenUUID(context.Background(), "subject-token", 7); uuid != "" || !errors.Is(err, tc.want) {
+				t.Fatalf("LookupTokenUUID returned %q, %v; want empty UUID and %v", uuid, err, tc.want)
+			}
+		})
+	}
 }
 
 // TestLookupUserByUUID_Success 覆盖正常解析：服务令牌随请求携带，

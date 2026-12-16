@@ -475,6 +475,15 @@ func (c *Client) LookupTokenUUID(ctx context.Context, userToken string, uid int6
 		return "", ErrUpstream
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure) == nil &&
+			failure.Code == "oauth_invalid_grant" {
+			return "", ErrTokenInvalid
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", ErrUpstream
 	}
