@@ -1,11 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"MatchCoreArena-Server/api/handler"
+	"MatchCoreArena-Server/api/middleware"
 	"MatchCoreArena-Server/config"
+	"MatchCoreArena-Server/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestConfigureRWDirectoryBuildsInboundAndOutboundCredentials(t *testing.T) {
@@ -41,5 +48,33 @@ func TestConfigureRWDirectoryRemainsDisabledWithoutConfig(t *testing.T) {
 	if err != nil || directory != nil || poll != nil || verifier != nil || sources != nil || apply != nil {
 		t.Fatalf("RW defaults enabled unexpectedly: directory=%v poll=%v verifier=%v sources=%v err=%v",
 			directory, poll != nil, verifier != nil, sources, err)
+	}
+}
+
+func TestConfigureRWDirectoryServesExplicitEmptySnapshotWithoutAdmission(t *testing.T) {
+	directory, poll, verifier, sources, apply, err := configureRWDirectory(&config.RWConfig{}, "", "")
+	if err != nil || directory == nil || poll != nil || verifier != nil || len(sources) != 0 || apply != nil {
+		t.Fatalf("empty config should only enable directory reads: directory=%v poll=%t verifier=%t sources=%v apply=%t err=%v",
+			directory, poll != nil, verifier != nil, sources, apply != nil, err)
+	}
+	router := gin.New()
+	router.Use(middleware.RequestID())
+	router.GET("/api/rw/lobbies", handler.RWLobbies(directory))
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/rw/lobbies", nil))
+	var envelope struct {
+		Success bool               `json:"success"`
+		Data    service.RWSnapshot `json:"data"`
+		Meta    struct {
+			RequestID string `json:"request_id"`
+		} `json:"meta"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &envelope) != nil {
+		t.Fatalf("expected empty snapshot success: status=%d body=%s", response.Code, response.Body)
+	}
+	snapshot := envelope.Data
+	if !envelope.Success || envelope.Meta.RequestID == "" || snapshot.Lobbies == nil || len(snapshot.Lobbies) != 0 ||
+		snapshot.ObservedAt.IsZero() || snapshot.ExpiresAt.Sub(snapshot.ObservedAt) != 15*time.Second {
+		t.Fatalf("invalid empty snapshot: %s", response.Body)
 	}
 }

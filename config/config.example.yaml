@@ -4,6 +4,7 @@
 version: "1.15.0"
 
 # Optional Arena RW directory. Omit the entire section to disable polling.
+# Configure `rw: {sources: []}` to serve an empty directory without admission.
 # rw:
 #   issuer: "https://core.example.invalid"
 #   service_resource: "https://arena.example.invalid/rw"

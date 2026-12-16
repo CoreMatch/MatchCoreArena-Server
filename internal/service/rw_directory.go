@@ -66,8 +66,8 @@ var (
 )
 
 func NewRWDirectory(sources []RWDirectorySource) (*RWDirectory, error) {
-	if len(sources) == 0 || len(sources) > 64 {
-		return nil, errors.New("RW directory requires 1 to 64 sources")
+	if len(sources) > 64 {
+		return nil, errors.New("RW directory permits at most 64 sources")
 	}
 	ids, labels, endpoints, deployments := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, source := range sources {
@@ -188,6 +188,11 @@ func (d *RWDirectory) Snapshot(now time.Time) (RWSnapshot, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	snapshot := RWSnapshot{Lobbies: []RWLobby{}}
+	if len(d.sources) == 0 {
+		snapshot.ObservedAt = now.UTC()
+		snapshot.ExpiresAt = snapshot.ObservedAt.Add(rwObservationTTL)
+		return snapshot, nil
+	}
 	var oldestAvailable time.Time
 	for _, source := range d.sources {
 		p, ok := d.latest[source.ID]

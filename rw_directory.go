@@ -33,6 +33,9 @@ func configureRWDirectory(cfg *config.RWConfig, verifierClientID, verifierSecret
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
+	if len(sources) == 0 {
+		return directory, nil, nil, nil, nil, nil
+	}
 	verifier, err := auth.NewRWServiceVerifier(cfg.Issuer, cfg.ServiceResource, verifierClientID, verifierSecret)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err

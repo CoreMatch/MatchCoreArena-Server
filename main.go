@@ -98,7 +98,7 @@ func main() {
 		log.Println("警告: auth.hrpauth.service_client_id/secret 未配置，结算参与者身份解析（服务间接点）将失败")
 	}
 	var rwAuthorization *handler.RWAuthorizationHandler
-	if appCfg.RW != nil {
+	if len(rwSources) != 0 {
 		rwAuthorization = handler.NewRWAuthorizationHandler(
 			service.NewRWAttemptStore(db, applyRWBinding), hrpauthClient, rwVerifier, rwDirectory, rwSources)
 		if rwAuthorization == nil {
