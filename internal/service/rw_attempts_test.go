@@ -80,6 +80,33 @@ func TestRWAttemptTransactions(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("expected one successful consume, got %d", hits.Load())
 	}
+	if err := store.SubmitPendingBinding(ctx, "deployment-a", key, "game-identity-123456789", "Pilot"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := store.BindingStatus(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "Arena")
+	if err != nil || status.State != "pending" || status.GameName != "Pilot" || status.LobbyLabel != "Arena" ||
+		status.IdentityRef != "game...6789" || status.ExpiresAt == "" {
+		t.Fatalf("unexpected pending consent: %+v, %v", status, err)
+	}
+	if _, err := store.BindingStatus(ctx, key.ID, subject.LaunchID, "fedcba9876543210fedcba9876543210", "Arena"); !errors.Is(err, ErrRWAttemptUnknown) {
+		t.Fatalf("another account learned pending consent: %v", err)
+	}
+	if err := store.SubmitPendingBinding(ctx, "deployment-a", key, "game-identity-123456789", "Pilot"); err != nil {
+		t.Fatalf("same pending association should be idempotent: %v", err)
+	}
+	status, err = store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "confirmed")
+	if err != nil || status.State != "confirmed" {
+		t.Fatalf("confirmation failed: %+v, %v", status, err)
+	}
+	if _, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "cancelled"); !errors.Is(err, ErrRWAttemptConflict) {
+		t.Fatalf("decision reversal was accepted: %v", err)
+	}
+	if err := store.SubmitPendingBinding(ctx, "deployment-a", key, "different-game-uuid", "Pilot"); !errors.Is(err, ErrRWAttemptConflict) {
+		t.Fatalf("competing identity overwrote pending association: %v", err)
+	}
+	if _, err := store.BindingStatus(ctx, key.ID, subject.LaunchID, "fedcba9876543210fedcba9876543210", "Arena"); !errors.Is(err, ErrRWAttemptUnknown) {
+		t.Fatalf("confirmed attempt leaked to a different account: %v", err)
+	}
 	if _, err := db.ExecContext(ctx, "UPDATE rw_connection_attempts SET expires_at = UTC_TIMESTAMP(6), purge_at = UTC_TIMESTAMP(6) WHERE attempt_id = ?", rwOpaqueBytes(key.ID)); err != nil {
 		t.Fatal(err)
 	}

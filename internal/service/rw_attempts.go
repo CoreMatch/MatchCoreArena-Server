@@ -8,6 +8,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/go-sql-driver/mysql"
 )
@@ -35,6 +40,14 @@ type RWAttemptKey struct {
 type RWGrant struct {
 	CoreUUID string `json:"core_uuid"`
 	LaunchID string `json:"launch_id"`
+}
+
+type RWBindingStatus struct {
+	State       string `json:"state"`
+	ExpiresAt   string `json:"expires_at,omitempty"`
+	IdentityRef string `json:"identity_ref,omitempty"`
+	GameName    string `json:"game_name,omitempty"`
+	LobbyLabel  string `json:"lobby_label,omitempty"`
 }
 
 type RWAttemptStore struct {
@@ -163,6 +176,151 @@ func (s *RWAttemptStore) Purge(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+func (s *RWAttemptStore) SubmitPendingBinding(ctx context.Context, deployment string, key RWAttemptKey, gameUUID, gameName string) error {
+	id, _, connection, ok := rwAttemptBytes(key)
+	if !ok || deployment == "" || len(deployment) > 64 || gameUUID == "" || len(gameUUID) > 255 ||
+		!utf8.ValidString(gameName) || strings.TrimSpace(gameName) != gameName || len(gameName) == 0 ||
+		len(utf16.Encode([]rune(gameName))) > 64 || strings.ContainsFunc(gameName, unicode.IsControl) {
+		return ErrRWAttemptInvalid
+	}
+	hash := sha256.Sum256(rwOpaqueBytes(key.Challenge))
+	result, err := s.db.ExecContext(ctx, `UPDATE rw_connection_attempts SET
+		game_uuid = ?, game_name = ?, binding_state = 'pending',
+		binding_expires_at = UTC_TIMESTAMP(6) + INTERVAL 300 SECOND,
+		purge_at = UTC_TIMESTAMP(6) + INTERVAL 330 SECOND
+		WHERE attempt_id = ? AND challenge_hash = ? AND connection_id = ? AND deployment = ?
+		  AND state = 'consumed' AND core_uuid IS NOT NULL AND launch_id IS NOT NULL
+		  AND (binding_state IS NULL OR (game_uuid = ? AND game_name = ? AND binding_state = 'pending'))
+		  AND purge_at > UTC_TIMESTAMP(6)`,
+		gameUUID, gameName, id, hash[:], connection, deployment, gameUUID, gameName)
+	if err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return ErrRWAttemptConflict
+		}
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrRWAttemptConflict
+	}
+	return nil
+}
+
+func (s *RWAttemptStore) BindingStatus(ctx context.Context, attemptID, launchID, coreUUID, lobbyLabel string) (RWBindingStatus, error) {
+	id, launch := rwOpaqueBytes(attemptID), rwOpaqueBytes(launchID)
+	core, err := hex.DecodeString(coreUUID)
+	if err != nil || len(core) != 16 || hex.EncodeToString(core) != coreUUID || id == nil || launch == nil {
+		return RWBindingStatus{}, ErrRWAttemptInvalid
+	}
+	var state string
+	var name, gameUUID sql.NullString
+	var expires sql.NullTime
+	err = s.db.QueryRowContext(ctx, `SELECT
+		CASE WHEN binding_state IS NOT NULL THEN binding_state ELSE state END,
+		game_uuid, game_name, binding_expires_at
+		FROM rw_connection_attempts
+		WHERE attempt_id = ? AND launch_id = ? AND core_uuid = ? AND purge_at > UTC_TIMESTAMP(6)`,
+		id, launch, core).Scan(&state, &gameUUID, &name, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RWBindingStatus{}, ErrRWAttemptUnknown
+	}
+	if err != nil {
+		return RWBindingStatus{}, err
+	}
+	if state == "pending" {
+		var expired bool
+		if !expires.Valid {
+			return RWBindingStatus{}, ErrRWAttemptConflict
+		}
+		if err := s.db.QueryRowContext(ctx, `SELECT binding_expires_at <= UTC_TIMESTAMP(6)
+			FROM rw_connection_attempts WHERE attempt_id = ?`, id).Scan(&expired); err != nil {
+			return RWBindingStatus{}, err
+		}
+		if expired {
+			_, err := s.db.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = 'expired'
+				WHERE attempt_id = ? AND binding_state = 'pending' AND binding_expires_at <= UTC_TIMESTAMP(6)`, id)
+			if err != nil {
+				return RWBindingStatus{}, err
+			}
+			return RWBindingStatus{State: "expired"}, nil
+		}
+		if !name.Valid || !gameUUID.Valid || gameUUID.String == "" {
+			return RWBindingStatus{}, ErrRWAttemptConflict
+		}
+		ref := gameUUID.String
+		if len(ref) > 8 {
+			ref = ref[:4] + "..." + ref[len(ref)-4:]
+		}
+		return RWBindingStatus{
+			State: state, ExpiresAt: expires.Time.UTC().Format(time.RFC3339),
+			IdentityRef: ref, GameName: name.String, LobbyLabel: lobbyLabel,
+		}, nil
+	}
+	switch state {
+	case "waiting", "consumed", "confirmed", "cancelled", "expired", "conflict":
+		if state == "consumed" {
+			state = "waiting"
+		}
+		return RWBindingStatus{State: state}, nil
+	default:
+		return RWBindingStatus{}, ErrRWAttemptConflict
+	}
+}
+
+func (s *RWAttemptStore) DecideBinding(ctx context.Context, attemptID, launchID, coreUUID, decision string) (RWBindingStatus, error) {
+	id, launch := rwOpaqueBytes(attemptID), rwOpaqueBytes(launchID)
+	core, err := hex.DecodeString(coreUUID)
+	if err != nil || len(core) != 16 || hex.EncodeToString(core) != coreUUID || id == nil || launch == nil ||
+		(decision != "confirmed" && decision != "cancelled") {
+		return RWBindingStatus{}, ErrRWAttemptInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RWBindingStatus{}, err
+	}
+	defer tx.Rollback()
+	var state string
+	var expired bool
+	err = tx.QueryRowContext(ctx, `SELECT binding_state, binding_expires_at <= UTC_TIMESTAMP(6)
+		FROM rw_connection_attempts WHERE attempt_id = ? AND launch_id = ? AND core_uuid = ?
+		FOR UPDATE`, id, launch, core).Scan(&state, &expired)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RWBindingStatus{}, ErrRWAttemptUnknown
+	}
+	if err != nil {
+		return RWBindingStatus{}, err
+	}
+	if state == "pending" && expired {
+		if _, err := tx.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = 'expired'
+			WHERE attempt_id = ? AND binding_state = 'pending'`, id); err != nil {
+			return RWBindingStatus{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return RWBindingStatus{}, err
+		}
+		return RWBindingStatus{State: "expired"}, ErrRWAttemptExpired
+	}
+	if state == decision {
+		return RWBindingStatus{State: state}, tx.Commit()
+	}
+	if state != "pending" {
+		if state == "" {
+			return RWBindingStatus{}, ErrRWAttemptUnknown
+		}
+		return RWBindingStatus{}, ErrRWAttemptConflict
+	}
+	if err := rwTransition(ctx, tx, `UPDATE rw_connection_attempts SET binding_state = ?
+		WHERE attempt_id = ? AND binding_state = 'pending' AND binding_expires_at > UTC_TIMESTAMP(6)`,
+		decision, id); err != nil {
+		return RWBindingStatus{}, err
+	}
+	return RWBindingStatus{State: decision}, nil
 }
 
 func rwTransition(ctx context.Context, tx *sql.Tx, query string, params ...any) error {
