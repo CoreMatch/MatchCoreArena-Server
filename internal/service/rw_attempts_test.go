@@ -1,0 +1,96 @@
+package service
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"MatchCoreArena-Server/migrate"
+)
+
+func TestRWAttemptOpaqueEncoding(t *testing.T) {
+	valid := rwAttemptFixture(1)
+	if len(rwOpaqueBytes(valid)) != 32 || rwOpaqueBytes(valid+"=") != nil ||
+		rwOpaqueBytes(valid[:42]+"B") != nil || rwOpaqueBytes(valid[:42]) != nil {
+		t.Fatal("attempt identifiers must use canonical base64url")
+	}
+}
+
+// Run against a disposable database using MCA_RW_TEST_MYSQL_DSN.
+func TestRWAttemptTransactions(t *testing.T) {
+	dsn := os.Getenv("MCA_RW_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated MySQL/MariaDB database")
+	}
+	ctx := t.Context()
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := migrate.ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store := NewRWAttemptStore(db)
+	key := RWAttemptKey{ID: rwAttemptFixture(1), Challenge: rwAttemptFixture(2), Connection: rwAttemptFixture(3)}
+	subject := RWGrant{CoreUUID: "0123456789abcdef0123456789abcdef", LaunchID: rwAttemptFixture(4)}
+	dest := RWSelection{Lobby: "lobby-a", Host: "a.example.invalid", Port: 5123}
+	if err := store.Register(ctx, "deployment-a", key, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Register(ctx, "deployment-a", key, dest); !errors.Is(err, ErrRWAttemptConflict) {
+		t.Fatalf("duplicate should conflict: %v", err)
+	}
+	if got, err := store.Consume(ctx, "deployment-a", key); got != nil || err != nil {
+		t.Fatalf("unapproved attempt did not stay pending: %v", err)
+	}
+	wrong := dest
+	wrong.Port++
+	if err := store.Approve(ctx, key.ID, key.Challenge, wrong, subject); !errors.Is(err, ErrRWAttemptUnknown) {
+		t.Fatalf("selection mismatch was not rejected: %v", err)
+	}
+	if err := store.Approve(ctx, key.ID, key.Challenge, dest, subject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Consume(ctx, "sibling", key); !errors.Is(err, ErrRWAttemptUnknown) {
+		t.Fatalf("deployment mismatch was not rejected: %v", err)
+	}
+	var hits atomic.Int32
+	var workers sync.WaitGroup
+	for range 16 {
+		workers.Go(func() {
+			got, err := store.Consume(ctx, "deployment-a", key)
+			switch {
+			case err == nil && got != nil && *got == subject:
+				hits.Add(1)
+			case !errors.Is(err, ErrRWAttemptConflict):
+				t.Errorf("unexpected consume outcome: %v", err)
+			}
+		})
+	}
+	workers.Wait()
+	if hits.Load() != 1 {
+		t.Fatalf("expected one successful consume, got %d", hits.Load())
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE rw_connection_attempts SET expires_at = UTC_TIMESTAMP(6), purge_at = UTC_TIMESTAMP(6) WHERE attempt_id = ?", rwOpaqueBytes(key.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Consume(ctx, "deployment-a", key); !errors.Is(err, ErrRWAttemptExpired) {
+		t.Fatalf("attempt did not expire: %v", err)
+	}
+	if n, err := store.Purge(ctx); n != 1 || err != nil {
+		t.Fatalf("purge count %d: %v", n, err)
+	}
+}
+
+func rwAttemptFixture(b byte) string {
+	return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{b}, 32))
+}
