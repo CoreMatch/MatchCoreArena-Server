@@ -10,6 +10,7 @@ import (
 	"MatchCoreArena-Server/api/handler"
 	"MatchCoreArena-Server/api/middleware"
 	"MatchCoreArena-Server/config"
+	"MatchCoreArena-Server/internal/metrics"
 	"MatchCoreArena-Server/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -61,6 +62,8 @@ func TestConfigureRWDirectoryServesExplicitEmptySnapshotWithoutAdmission(t *test
 	router.Use(middleware.RequestID())
 	router.GET("/api/rw/lobbies", handler.RWLobbies(directory))
 	response := httptest.NewRecorder()
+	readMetric := metrics.RWDirectoryReadPrefix + "empty"
+	before := metrics.Default.Snapshot()[readMetric]
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/rw/lobbies", nil))
 	var envelope struct {
 		Success bool               `json:"success"`
@@ -76,5 +79,8 @@ func TestConfigureRWDirectoryServesExplicitEmptySnapshotWithoutAdmission(t *test
 	if !envelope.Success || envelope.Meta.RequestID == "" || snapshot.Lobbies == nil || len(snapshot.Lobbies) != 0 ||
 		snapshot.ObservedAt.IsZero() || snapshot.ExpiresAt.Sub(snapshot.ObservedAt) != 15*time.Second {
 		t.Fatalf("invalid empty snapshot: %s", response.Body)
+	}
+	if metrics.Default.Snapshot()[readMetric] != before+1 {
+		t.Fatal("successful empty read was not recorded separately from unavailable reads")
 	}
 }

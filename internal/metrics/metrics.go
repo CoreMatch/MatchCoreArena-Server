@@ -22,6 +22,8 @@ const (
 	RoomsExpiredTotal          = "matchmaking_rooms_expired_total"
 	RoomsReleasedSettledTotal  = "matchmaking_rooms_released_settled_total"
 	RoomlessFormationsBlocked  = "matchmaking_roomless_formations_blocked_total"
+	RWDirectoryReadPrefix      = "rw_directory_read_total:"
+	RWDirectoryPollPrefix      = "rw_directory_poll_total:"
 )
 
 // Registry 并发安全的计数器集合。

@@ -6,9 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"MatchCoreArena-Server/internal/metrics"
 )
 
 func TestRWDirectorySnapshot(t *testing.T) {
+	before := metrics.Default.Snapshot()
 	now := time.Now().UTC()
 	a := RWDirectorySource{"cascade-a", "backend-a", "arena-a", "Lobby A", "a.example.invalid", 5123, 176}
 	b := RWDirectorySource{"cascade-b", "backend-b", "arena-b", "Lobby B", "b.example.invalid", 5123, 176}
@@ -58,6 +61,14 @@ func TestRWDirectorySnapshot(t *testing.T) {
 	d.record(b, second, nil, now)
 	if _, err := d.Snapshot(now); !errors.Is(err, ErrRWDirectoryUnavailable) {
 		t.Fatalf("invalid projections accepted: %v", err)
+	}
+	d.record(a, projection(a, rwObservationTTL), nil, now)
+	after := metrics.Default.Snapshot()
+	for outcome, want := range map[string]int64{"fresh": 4, "unavailable": 1, "invalid": 2, "stale": 1} {
+		key := metrics.RWDirectoryPollPrefix + outcome
+		if got := after[key] - before[key]; got != want {
+			t.Errorf("%s increased by %d, want %d", key, got, want)
+		}
 	}
 }
 

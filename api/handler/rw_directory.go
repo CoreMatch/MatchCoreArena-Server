@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"MatchCoreArena-Server/internal/metrics"
 	"MatchCoreArena-Server/internal/response"
 	"MatchCoreArena-Server/internal/service"
 )
@@ -16,9 +17,15 @@ func RWLobbies(directory *service.RWDirectory) gin.HandlerFunc {
 		if directory != nil {
 			snapshot, err := directory.Snapshot(time.Now().UTC())
 			if err == nil {
+				outcome := "available"
+				if len(snapshot.Lobbies) == 0 {
+					outcome = "empty"
+				}
+				metrics.Default.Inc(metrics.RWDirectoryReadPrefix+outcome, 1)
 				response.OK(c, "", snapshot)
 				return
 			}
+			metrics.Default.Inc(metrics.RWDirectoryReadPrefix+"unavailable", 1)
 		}
 		id, _ := c.Get("request_id")
 		c.JSON(http.StatusServiceUnavailable, gin.H{

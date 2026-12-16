@@ -13,6 +13,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"MatchCoreArena-Server/internal/metrics"
 )
 
 const rwObservationTTL = 15 * time.Second
@@ -127,12 +129,20 @@ func (d *RWDirectory) Run(ctx context.Context, fetch func(context.Context, RWDir
 func (d *RWDirectory) record(source RWDirectorySource, p RWProjection, err error, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err != nil || !validRWProjection(source, p, now) {
-		delete(d.latest, source.ID)
+	switch {
+	case err != nil:
+		metrics.Default.Inc(metrics.RWDirectoryPollPrefix+"unavailable", 1)
+	case !p.ObservedAt.IsZero() && !p.ObservedAt.After(now) && !freshRWObservation(p.ObservedAt, now):
+		metrics.Default.Inc(metrics.RWDirectoryPollPrefix+"stale", 1)
+	case !validRWProjection(source, p, now):
+		metrics.Default.Inc(metrics.RWDirectoryPollPrefix+"invalid", 1)
+	default:
+		metrics.Default.Inc(metrics.RWDirectoryPollPrefix+"fresh", 1)
+		p.TransferPorts = slices.Clone(p.TransferPorts)
+		d.latest[source.ID] = p
 		return
 	}
-	p.TransferPorts = slices.Clone(p.TransferPorts)
-	d.latest[source.ID] = p
+	delete(d.latest, source.ID)
 }
 
 func validRWProjection(source RWDirectorySource, p RWProjection, now time.Time) bool {
