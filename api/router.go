@@ -17,7 +17,7 @@ import (
 
 // Register 装配所有 API 路由。
 // appCfg 提供匹配系统配置。
-func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Verifier, rdb *goredis.Client, version string, appCfg config.AppConfig) {
+func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Verifier, rdb *goredis.Client, version string, appCfg config.AppConfig, rwDirectory *service.RWDirectory) {
 	// 全局中间件
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Recovery())
@@ -55,6 +55,7 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 		})
 	})
 	r.OPTIONS("/api/status", statusCORS)
+	r.GET("/api/rw/lobbies", handler.RWLobbies(rwDirectory))
 
 	// 认证端点（公开，无需鉴权）
 	authGroup := r.Group("/api/auth")

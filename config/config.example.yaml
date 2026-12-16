@@ -1,7 +1,23 @@
 # MatchCoreArena-Server 应用配置模板
 # 复制为 config.yaml 后按需修改；版本变更由 config 包自动迁移。
 
-version: "1.14.0"
+version: "1.15.0"
+
+# Optional Arena RW directory. Omit the entire section to disable polling.
+# rw:
+#   issuer: "https://core.example.invalid"
+#   sources:
+#     - deployment_id: "cascade-a"
+#       backend_id: "avalon-a"
+#       lobby_id: "arena-a"
+#       label: "Arena A"
+#       game_host: "lobby.example.invalid"
+#       game_port: 5123
+#       game_version: 176
+#       management_url: "https://cascade-admin.example.invalid"
+#       resource: "https://cascade-admin.example.invalid/rw"
+#       client_id: "arena-to-cascade-a"
+#       secret_env: "MCA_RW_CASCADE_A_SECRET"
 
 server:
   host: "0.0.0.0"

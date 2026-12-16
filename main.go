@@ -26,6 +26,11 @@ func main() {
 	}
 	log.Printf("应用配置加载完成，当前版本: %s", appCfg.Version)
 
+	rwDirectory, pollRW, err := configureRWDirectory(appCfg.RW)
+	if err != nil {
+		log.Fatalf("configure RW directory: %v", err)
+	}
+
 	if id, secret := os.Getenv("MCA_CLIENT_ID"), os.Getenv("MCA_CLIENT_SECRET"); id != "" || secret != "" {
 		if id == "" || secret == "" {
 			log.Fatal("MCA_CLIENT_ID and MCA_CLIENT_SECRET must be supplied together")
@@ -111,7 +116,12 @@ func main() {
 
 	// 9. 初始化 Gin 路由
 	r := gin.Default()
-	api.Register(r, db, hrpauthClient, tokenVerifier, redisClient, appCfg.Version, *appCfg)
+	api.Register(r, db, hrpauthClient, tokenVerifier, redisClient, appCfg.Version, *appCfg, rwDirectory)
+	if pollRW != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go pollRW(ctx)
+	}
 
 	// 10. 启动匹配引擎（后台周期扫描队列成局）
 	if appCfg.Matchmaking.Enabled {

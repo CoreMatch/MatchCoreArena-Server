@@ -19,8 +19,27 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	Register(r, nil, nil, nil, nil, "test-version", config.AppConfig{})
+	Register(r, nil, nil, nil, nil, "test-version", config.AppConfig{}, nil)
 	return r
+}
+
+func TestRWDirectoryDisabled(t *testing.T) {
+	r := newTestRouter(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/rw/lobbies", nil)
+	req.Header.Set("Origin", "https://mcnb.dev")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	var env struct {
+		Code string `json:"code"`
+		Meta struct {
+			RequestID string `json:"request_id"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || w.Code != http.StatusServiceUnavailable ||
+		env.Code != "rw_dependency_unavailable" || env.Meta.RequestID == "" || w.Header().Get("Cache-Control") != "no-store" ||
+		w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("unexpected directory response: %d %s", w.Code, w.Body.String())
+	}
 }
 
 // TestStatusEndpoint covers GET /api/status (contract

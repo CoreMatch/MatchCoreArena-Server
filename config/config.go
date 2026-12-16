@@ -27,7 +27,7 @@ import (
 //  1. 将 CurrentVersion 提升到新版本；
 //  2. 在 migrations 列表中追加对应的迁移函数；
 //  3. 在 config.example.yaml 中同步更新。
-const CurrentVersion = "1.14.0"
+const CurrentVersion = "1.15.0"
 
 // AppConfig 应用配置根结构。
 type AppConfig struct {
@@ -39,6 +39,26 @@ type AppConfig struct {
 	Matchmaking MatchmakingConfig `yaml:"matchmaking"`
 	Ranking     RankingConfig     `yaml:"ranking"`
 	Report      ReportConfig      `yaml:"report"`
+	RW          *RWConfig         `yaml:"rw,omitempty"`
+}
+
+type RWConfig struct {
+	Issuer  string            `yaml:"issuer"`
+	Sources []RWCascadeSource `yaml:"sources"`
+}
+
+type RWCascadeSource struct {
+	Deployment string `yaml:"deployment_id"`
+	Backend    string `yaml:"backend_id"`
+	ID         string `yaml:"lobby_id"`
+	Label      string `yaml:"label"`
+	Host       string `yaml:"game_host"`
+	Port       int    `yaml:"game_port"`
+	Version    int    `yaml:"game_version"`
+	Management string `yaml:"management_url"`
+	Resource   string `yaml:"resource"`
+	ClientID   string `yaml:"client_id"`
+	SecretEnv  string `yaml:"secret_env"`
 }
 
 // ReportConfig 对局上报校验配置（契约 1.13.0）。
@@ -471,6 +491,13 @@ var migrations = []migration{
 		run: func(in rawConfig) (rawConfig, error) {
 			// Managed BedWars rooms are enabled by an explicit bedwars block.
 			return in, nil
+		},
+	},
+	{
+		from: "1.14.0",
+		to:   "1.15.0",
+		run: func(in rawConfig) (rawConfig, error) {
+			return in, nil // The optional RW directory remains disabled.
 		},
 	},
 }

@@ -20,6 +20,12 @@ Dependency boundary (all checks are repository-wide searches):
   authenticated, see 0003), and `POST /user` (token verification). Base URL
   comes from `auth.hrpauth.base_url`
   (default `http://localhost:2778`, HRPAuth's actual listen port). [xref]
+- **Cascade exception for Arena RW.** When the optional RW integration is
+  configured, Arena may call only the private RW lobby projection and binding
+  decision routes on explicitly configured Cascade management origins over
+  authenticated HTTPS. Distinct per-recipient OAuth grants are required;
+  public game DNS names do not control where credentials are sent. A Cascade
+  failure affects only the optional RW integration.
 - **Inbound consumers** (registered routes, see 0002 for the reporter):
   BedwarsRel-MCA via `POST /api/matches`; MatchCoreArena-Client via the
   user-facing `/api/*` routes; MatchCoreArena-MaintenanceView via
@@ -36,7 +42,8 @@ Dependency boundary (all checks are repository-wide searches):
   outward behavior; there is no runtime link.
 
 ## Consequences
-- HRPAuth unavailability is MCA's single external failure mode: startup
+- HRPAuth unavailability is MCA's external failure mode outside the optional
+  Cascade exception: startup
   aborts if `/status` is unreachable, and token verification falls back to
   the 5-minute cache only (see 0003).
 - Yggdrasil-protocol or skin-pipeline changes cannot affect MCA directly;
