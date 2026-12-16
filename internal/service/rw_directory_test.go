@@ -122,7 +122,17 @@ func TestRWTransferUsesOnlyFreshPrivatePorts(t *testing.T) {
 			t.Fatalf("accepted out-of-scope transfer: %+v", rejected)
 		}
 	}
+	projection.State = "closed"
+	d.record(source, projection, nil, now)
+	snapshot, err := d.Snapshot(now)
+	if err != nil || len(snapshot.Lobbies) != 0 {
+		t.Fatalf("withdrawn lobby should yield a valid empty directory, got %+v (%v)", snapshot, err)
+	}
+	if !d.AllowsTransfer(source.Deployment, selection, now) {
+		t.Fatal("withdrawal blocked a previously admitted connection from transferring")
+	}
 	projection.Enhanced = false
+	projection.TransferPorts = []int{}
 	d.record(source, projection, nil, now)
 	if d.AllowsTransfer(source.Deployment, selection, now) {
 		t.Fatal("disabled projection allowed a transfer")
