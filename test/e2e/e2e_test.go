@@ -280,7 +280,7 @@ func setupEnv(t *testing.T, configure ...func(*config.AppConfig)) *e2eEnv {
 	}
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	api.Register(r, db, authClient, verifier, nil, "e2e", appCfg)
+	api.Register(r, db, authClient, verifier, nil, "e2e", appCfg, nil, nil)
 	server := httptest.NewServer(r)
 	t.Cleanup(server.Close)
 

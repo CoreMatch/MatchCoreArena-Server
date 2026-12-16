@@ -19,7 +19,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	Register(r, nil, nil, nil, nil, "test-version", config.AppConfig{}, nil)
+	Register(r, nil, nil, nil, nil, "test-version", config.AppConfig{}, nil, nil)
 	return r
 }
 

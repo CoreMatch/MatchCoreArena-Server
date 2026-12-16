@@ -66,6 +66,16 @@ func Created(c *gin.Context, message string, data any) {
 	})
 }
 
+// Accepted 返回 202 成功响应。
+func Accepted(c *gin.Context, message string, data any) {
+	c.JSON(http.StatusAccepted, SuccessEnvelope{
+		Success: true,
+		Message: message,
+		Data:    data,
+		Meta:    Meta{RequestID: requestIDFromCtx(c)},
+	})
+}
+
 // Fail 返回业务错误响应。
 // 优先使用 *apperr.Error 中的 Code 和 HTTPStatus；否则使用 CodeInternal + 500。
 func Fail(c *gin.Context, message string, err error) {
@@ -88,7 +98,12 @@ func Fail(c *gin.Context, message string, err error) {
 
 // FailCode 返回指定错误码的响应。
 func FailCode(c *gin.Context, code apperr.Code, message string) {
-	c.JSON(apperr.StatusFromCode(code), ErrorEnvelope{
+	FailCodeStatus(c, apperr.StatusFromCode(code), code, message)
+}
+
+// FailCodeStatus 返回使用指定 HTTP 状态码的标准错误信封。
+func FailCodeStatus(c *gin.Context, status int, code apperr.Code, message string) {
+	c.JSON(status, ErrorEnvelope{
 		Success: false,
 		Message: message,
 		Code:    string(code),

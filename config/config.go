@@ -43,22 +43,24 @@ type AppConfig struct {
 }
 
 type RWConfig struct {
-	Issuer  string            `yaml:"issuer"`
-	Sources []RWCascadeSource `yaml:"sources"`
+	Issuer          string            `yaml:"issuer"`
+	ServiceResource string            `yaml:"service_resource"`
+	Sources         []RWCascadeSource `yaml:"sources"`
 }
 
 type RWCascadeSource struct {
-	Deployment string `yaml:"deployment_id"`
-	Backend    string `yaml:"backend_id"`
-	ID         string `yaml:"lobby_id"`
-	Label      string `yaml:"label"`
-	Host       string `yaml:"game_host"`
-	Port       int    `yaml:"game_port"`
-	Version    int    `yaml:"game_version"`
-	Management string `yaml:"management_url"`
-	Resource   string `yaml:"resource"`
-	ClientID   string `yaml:"client_id"`
-	SecretEnv  string `yaml:"secret_env"`
+	Deployment      string `yaml:"deployment_id"`
+	Backend         string `yaml:"backend_id"`
+	ID              string `yaml:"lobby_id"`
+	Label           string `yaml:"label"`
+	Host            string `yaml:"game_host"`
+	Port            int    `yaml:"game_port"`
+	Version         int    `yaml:"game_version"`
+	Management      string `yaml:"management_url"`
+	Resource        string `yaml:"resource"`
+	ClientID        string `yaml:"client_id"`
+	SecretEnv       string `yaml:"secret_env"`
+	CascadeClientID string `yaml:"cascade_client_id"`
 }
 
 // ReportConfig 对局上报校验配置（契约 1.13.0）。

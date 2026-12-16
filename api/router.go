@@ -17,7 +17,7 @@ import (
 
 // Register 装配所有 API 路由。
 // appCfg 提供匹配系统配置。
-func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Verifier, rdb *goredis.Client, version string, appCfg config.AppConfig, rwDirectory *service.RWDirectory) {
+func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Verifier, rdb *goredis.Client, version string, appCfg config.AppConfig, rwDirectory *service.RWDirectory, rwAuthorization *handler.RWAuthorizationHandler) {
 	// 全局中间件
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Recovery())
@@ -69,6 +69,12 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 	api := r.Group("/api")
 	api.Use(middleware.Auth(ver))
 	{
+		if rwAuthorization != nil {
+			api.POST("/rw/approval", rwAuthorization.Approve)
+			api.POST("/rw/bindings/status", rwAuthorization.BindingStatus)
+			api.POST("/rw/bindings/decision", rwAuthorization.BindingDecision)
+		}
+
 		// 认证（需鉴权：logout 需要 token 用于吊销）
 		api.POST("/auth/logout", authH.Logout)
 
@@ -130,5 +136,10 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 
 		// maintenance
 		api.POST("/maintenance/sql", maintenanceH.ExecuteSQL)
+	}
+	if rwAuthorization != nil {
+		r.POST("/api/rw/service/challenges/register", rwAuthorization.RegisterChallenge)
+		r.POST("/api/rw/service/challenges/consume", rwAuthorization.ConsumeChallenge)
+		r.POST("/api/rw/service/bindings/pending", rwAuthorization.SubmitPendingBinding)
 	}
 }

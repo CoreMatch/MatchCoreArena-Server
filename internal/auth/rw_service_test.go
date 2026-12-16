@@ -71,6 +71,19 @@ func TestRWServiceVerifier(t *testing.T) {
 			t.Errorf("%s: identity=%+v err=%v want=%v", value, got, err, want)
 		}
 	}
+	for value, want := range map[string]error{
+		"ok": nil, "wrong-client": nil, "wrong-audience": ErrRWServiceDenied,
+		"wrong-scope": ErrRWServiceDenied,
+	} {
+		got, err := v.VerifyOneOf(t.Context(), value, []string{"cascade-a", "cascade-b"}, "rw_challenge_register")
+		wantClient := "cascade-a"
+		if value == "wrong-client" {
+			wantClient = "cascade-b"
+		}
+		if !errors.Is(err, want) || (want == nil && got.ClientID != wantClient) {
+			t.Errorf("VerifyOneOf(%s): identity=%+v err=%v want=%v", value, got, err, want)
+		}
+	}
 	if issued.Load() != 1 {
 		t.Fatalf("expected one introspection credential, got %d", issued.Load())
 	}

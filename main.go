@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"MatchCoreArena-Server/api"
+	"MatchCoreArena-Server/api/handler"
 	"MatchCoreArena-Server/config"
 	"MatchCoreArena-Server/internal/auth"
 	"MatchCoreArena-Server/internal/service"
@@ -26,16 +27,16 @@ func main() {
 	}
 	log.Printf("应用配置加载完成，当前版本: %s", appCfg.Version)
 
-	rwDirectory, pollRW, err := configureRWDirectory(appCfg.RW)
-	if err != nil {
-		log.Fatalf("configure RW directory: %v", err)
-	}
-
 	if id, secret := os.Getenv("MCA_CLIENT_ID"), os.Getenv("MCA_CLIENT_SECRET"); id != "" || secret != "" {
 		if id == "" || secret == "" {
 			log.Fatal("MCA_CLIENT_ID and MCA_CLIENT_SECRET must be supplied together")
 		}
 		appCfg.Auth.HRPAuth.ServiceClientID, appCfg.Auth.HRPAuth.ServiceClientSecret = id, secret
+	}
+	rwDirectory, pollRW, rwVerifier, rwSources, err := configureRWDirectory(
+		appCfg.RW, appCfg.Auth.HRPAuth.ServiceClientID, appCfg.Auth.HRPAuth.ServiceClientSecret)
+	if err != nil {
+		log.Fatalf("configure RW directory: %v", err)
 	}
 
 	// 2. 使用应用配置构建数据库迁移配置
@@ -96,6 +97,14 @@ func main() {
 	if appCfg.Auth.HRPAuth.ServiceClientID == "" || appCfg.Auth.HRPAuth.ServiceClientSecret == "" {
 		log.Println("警告: auth.hrpauth.service_client_id/secret 未配置，结算参与者身份解析（服务间接点）将失败")
 	}
+	var rwAuthorization *handler.RWAuthorizationHandler
+	if appCfg.RW != nil {
+		rwAuthorization = handler.NewRWAuthorizationHandler(
+			service.NewRWAttemptStore(db), hrpauthClient, rwVerifier, rwDirectory, rwSources)
+		if rwAuthorization == nil {
+			log.Fatal("RW authorization configuration is incomplete")
+		}
+	}
 
 	// 7. 加载高权限服务凭据 (tokens.yaml)
 	// 路径优先级：环境变量 MCA_TOKENS_PATH > 配置 auth.tokens_path > 默认值。
@@ -116,7 +125,7 @@ func main() {
 
 	// 9. 初始化 Gin 路由
 	r := gin.Default()
-	api.Register(r, db, hrpauthClient, tokenVerifier, redisClient, appCfg.Version, *appCfg, rwDirectory)
+	api.Register(r, db, hrpauthClient, tokenVerifier, redisClient, appCfg.Version, *appCfg, rwDirectory, rwAuthorization)
 	if pollRW != nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()

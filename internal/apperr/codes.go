@@ -58,47 +58,64 @@ const (
 	CodeMCANotInvitee        Code = "mca_not_invitee"
 	// 赛季手动更迭（契约 1.12.0）：目标赛季已存在（含重复调用）。
 	CodeMCASeasonExists Code = "mca_season_exists"
+
+	CodeRWRequestInvalid        Code = "rw_request_invalid"
+	CodeRWSelectionInvalid      Code = "rw_selection_invalid"
+	CodeRWAttemptUnknown        Code = "rw_attempt_unknown"
+	CodeRWAttemptExpired        Code = "rw_attempt_expired"
+	CodeRWAttemptConflict       Code = "rw_attempt_conflict"
+	CodeRWIdentityConflict      Code = "rw_identity_conflict"
+	CodeRWAuthRefused           Code = "rw_auth_refused"
+	CodeRWDependencyUnavailable Code = "rw_dependency_unavailable"
 )
 
 // codeHTTPMap 将错误码映射到建议 HTTP 状态码。
 var codeHTTPMap = map[Code]int{
-	CodeInvalidRequest:         http.StatusBadRequest,
-	CodeOAuthLoginRequired:     http.StatusUnauthorized,
-	CodeOAuthInsufficientScope: http.StatusForbidden,
-	CodeOAuthInvalidGrant:      http.StatusUnauthorized,
-	CodeOAuthStateMismatch:     http.StatusBadRequest,
-	CodeOAuthTokenExpired:      http.StatusUnauthorized,
-	CodeOAuthRefreshFailed:     http.StatusUnauthorized,
-	CodeOAuthRevokeFailed:      http.StatusBadRequest,
-	CodeOAuthRateLimited:       http.StatusTooManyRequests,
-	CodeOAuthHRPAuthDown:       http.StatusBadGateway,
-	CodeInternal:               http.StatusInternalServerError,
-	CodeMCAInvalidRequest:      http.StatusBadRequest,
-	CodeMCAUserNotFound:        http.StatusNotFound,
-	CodeMCAUserNotProvisioned:  http.StatusConflict,
-	CodeMCAFriendNotFound:      http.StatusNotFound,
-	CodeMCAFriendRequestExists: http.StatusConflict,
-	CodeMCATeamNotFound:        http.StatusNotFound,
-	CodeMCATeamNameTaken:       http.StatusConflict,
-	CodeMCANotTeamLeader:       http.StatusForbidden,
-	CodeMCAMatchNotFound:       http.StatusNotFound,
-	CodeMCAQueueAlreadyJoined:  http.StatusConflict,
-	CodeMCAQueueNotJoined:      http.StatusNotFound,
-	CodeMCANotImplemented:      http.StatusNotImplemented,
-	CodeMCAReportInconsistent:  http.StatusBadRequest,
-	CodeMCAGameIDConflict:      http.StatusConflict,
-	CodeMCABedWarsRoomInactive: http.StatusConflict,
-	CodeMCAPartyAlreadyInParty: http.StatusConflict,
-	CodeMCAPartyFull:           http.StatusConflict,
-	CodeMCARankingNotFound:     http.StatusNotFound,
-	CodeMCACallerNotInRoster:   http.StatusBadRequest,
-	CodeMCAConsentMissing:      http.StatusConflict,
-	CodeMCAInviteNotFound:      http.StatusNotFound,
-	CodeMCAInviteExists:        http.StatusConflict,
-	CodeMCAInviteExpired:       http.StatusConflict,
-	CodeMCAInviteResolved:      http.StatusConflict,
-	CodeMCANotInvitee:          http.StatusForbidden,
-	CodeMCASeasonExists:        http.StatusConflict,
+	CodeInvalidRequest:          http.StatusBadRequest,
+	CodeOAuthLoginRequired:      http.StatusUnauthorized,
+	CodeOAuthInsufficientScope:  http.StatusForbidden,
+	CodeOAuthInvalidGrant:       http.StatusUnauthorized,
+	CodeOAuthStateMismatch:      http.StatusBadRequest,
+	CodeOAuthTokenExpired:       http.StatusUnauthorized,
+	CodeOAuthRefreshFailed:      http.StatusUnauthorized,
+	CodeOAuthRevokeFailed:       http.StatusBadRequest,
+	CodeOAuthRateLimited:        http.StatusTooManyRequests,
+	CodeOAuthHRPAuthDown:        http.StatusBadGateway,
+	CodeInternal:                http.StatusInternalServerError,
+	CodeMCAInvalidRequest:       http.StatusBadRequest,
+	CodeMCAUserNotFound:         http.StatusNotFound,
+	CodeMCAUserNotProvisioned:   http.StatusConflict,
+	CodeMCAFriendNotFound:       http.StatusNotFound,
+	CodeMCAFriendRequestExists:  http.StatusConflict,
+	CodeMCATeamNotFound:         http.StatusNotFound,
+	CodeMCATeamNameTaken:        http.StatusConflict,
+	CodeMCANotTeamLeader:        http.StatusForbidden,
+	CodeMCAMatchNotFound:        http.StatusNotFound,
+	CodeMCAQueueAlreadyJoined:   http.StatusConflict,
+	CodeMCAQueueNotJoined:       http.StatusNotFound,
+	CodeMCANotImplemented:       http.StatusNotImplemented,
+	CodeMCAReportInconsistent:   http.StatusBadRequest,
+	CodeMCAGameIDConflict:       http.StatusConflict,
+	CodeMCABedWarsRoomInactive:  http.StatusConflict,
+	CodeMCAPartyAlreadyInParty:  http.StatusConflict,
+	CodeMCAPartyFull:            http.StatusConflict,
+	CodeMCARankingNotFound:      http.StatusNotFound,
+	CodeMCACallerNotInRoster:    http.StatusBadRequest,
+	CodeMCAConsentMissing:       http.StatusConflict,
+	CodeMCAInviteNotFound:       http.StatusNotFound,
+	CodeMCAInviteExists:         http.StatusConflict,
+	CodeMCAInviteExpired:        http.StatusConflict,
+	CodeMCAInviteResolved:       http.StatusConflict,
+	CodeMCANotInvitee:           http.StatusForbidden,
+	CodeMCASeasonExists:         http.StatusConflict,
+	CodeRWRequestInvalid:        http.StatusBadRequest,
+	CodeRWSelectionInvalid:      http.StatusConflict,
+	CodeRWAttemptUnknown:        http.StatusNotFound,
+	CodeRWAttemptExpired:        http.StatusGone,
+	CodeRWAttemptConflict:       http.StatusConflict,
+	CodeRWIdentityConflict:      http.StatusConflict,
+	CodeRWAuthRefused:           http.StatusForbidden,
+	CodeRWDependencyUnavailable: http.StatusServiceUnavailable,
 }
 
 // StatusFromCode 根据错误码返回建议 HTTP 状态码，未注册的码返回 500。

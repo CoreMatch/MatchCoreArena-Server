@@ -58,6 +58,32 @@ func (v *RWServiceVerifier) Verify(ctx context.Context, accessToken, expectedCli
 		expectedClientID == "" || requiredScope == "" {
 		return RWServiceIdentity{}, ErrRWServiceDenied
 	}
+	return v.verify(ctx, accessToken, func(clientID string) bool {
+		return clientID == expectedClientID
+	}, requiredScope)
+}
+
+// VerifyOneOf authenticates a service token once and accepts only a configured
+// principal. The caller identity still comes exclusively from Armorial.
+func (v *RWServiceVerifier) VerifyOneOf(ctx context.Context, accessToken string, expectedClientIDs []string, requiredScope string) (RWServiceIdentity, error) {
+	if accessToken == "" || len(accessToken) > 1024 || strings.ContainsAny(accessToken, " \t,\r\n") ||
+		len(expectedClientIDs) == 0 || requiredScope == "" {
+		return RWServiceIdentity{}, ErrRWServiceDenied
+	}
+	allowed := make(map[string]struct{}, len(expectedClientIDs))
+	for _, id := range expectedClientIDs {
+		if id == "" {
+			return RWServiceIdentity{}, ErrRWServiceDenied
+		}
+		allowed[id] = struct{}{}
+	}
+	return v.verify(ctx, accessToken, func(clientID string) bool {
+		_, ok := allowed[clientID]
+		return ok
+	}, requiredScope)
+}
+
+func (v *RWServiceVerifier) verify(ctx context.Context, accessToken string, clientAllowed func(string) bool, requiredScope string) (RWServiceIdentity, error) {
 	verifier, err := v.credential(ctx)
 	if err != nil {
 		return RWServiceIdentity{}, err
@@ -96,7 +122,7 @@ func (v *RWServiceVerifier) Verify(ctx context.Context, accessToken, expectedCli
 	if resp.StatusCode != http.StatusOK || !readRWServiceJSON(resp.Body, &result) || !result.Success {
 		return RWServiceIdentity{}, ErrRWServiceUnavailable
 	}
-	if !result.Data.Service || result.Data.ClientID != expectedClientID || result.Data.Resource != v.audience ||
+	if !result.Data.Service || !clientAllowed(result.Data.ClientID) || result.Data.Resource != v.audience ||
 		!slices.Contains(result.Data.Scopes, requiredScope) {
 		return RWServiceIdentity{}, ErrRWServiceDenied
 	}
