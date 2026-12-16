@@ -165,6 +165,25 @@ func freshRWObservation(observed, now time.Time) bool {
 	return !observed.IsZero() && !observed.After(now) && now.Sub(observed) < rwObservationTTL
 }
 
+// AllowsTransfer uses the private, authenticated projection rather than the
+// public lobby snapshot or the application's claimed list of destinations.
+func (d *RWDirectory) AllowsTransfer(deployment string, selection RWSelection, now time.Time) bool {
+	if selection.Previous == "" {
+		return false
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, source := range d.sources {
+		if source.Deployment != deployment || source.ID != selection.Lobby || source.Host != selection.Host {
+			continue
+		}
+		p, ok := d.latest[source.ID]
+		return ok && p.Enhanced && freshRWObservation(p.ObservedAt, now) && !p.ReceivedAt.After(now) &&
+			slices.Contains(p.TransferPorts, selection.Port)
+	}
+	return false
+}
+
 func (d *RWDirectory) Snapshot(now time.Time) (RWSnapshot, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()

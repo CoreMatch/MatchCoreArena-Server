@@ -84,3 +84,47 @@ func TestRWDirectoryRejectsInvalidSources(t *testing.T) {
 		t.Fatal("duplicate public endpoint accepted")
 	}
 }
+
+func TestRWTransferUsesOnlyFreshPrivatePorts(t *testing.T) {
+	now := time.Now().UTC()
+	source := RWDirectorySource{"cascade-a", "backend-a", "arena-a", "Lobby A", "a.example.invalid", 5123, 176}
+	d, err := NewRWDirectory([]RWDirectorySource{source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projection := RWProjection{
+		Deployment: source.Deployment, Backend: source.Backend, Lobby: source.ID, Generation: "generation",
+		ObservedAt: now, ReceivedAt: now, Players: 1, Capacity: 10, State: "open", Enhanced: true,
+		TransferPorts: []int{5123, 5124},
+	}
+	d.record(source, projection, nil, now)
+	selection := RWSelection{Lobby: source.ID, Host: source.Host, Port: 5124, Previous: "previous"}
+	if !d.AllowsTransfer(source.Deployment, selection, now) {
+		t.Fatal("fresh configured jump port was rejected")
+	}
+	selection.Port = 5123
+	if !d.AllowsTransfer(source.Deployment, selection, now) {
+		t.Fatal("advertised return port was rejected")
+	}
+	if d.AllowsTransfer("wrong-deployment", selection, now) ||
+		d.AllowsTransfer(source.Deployment, selection, now.Add(rwObservationTTL)) {
+		t.Fatal("wrong deployment or expired projection allowed a transfer")
+	}
+	for _, edit := range []func(*RWSelection){
+		func(s *RWSelection) { s.Host = "other.example.invalid" },
+		func(s *RWSelection) { s.Lobby = "other" },
+		func(s *RWSelection) { s.Port = 5125 },
+		func(s *RWSelection) { s.Previous = "" },
+	} {
+		rejected := selection
+		edit(&rejected)
+		if d.AllowsTransfer(source.Deployment, rejected, now) {
+			t.Fatalf("accepted out-of-scope transfer: %+v", rejected)
+		}
+	}
+	projection.Enhanced = false
+	d.record(source, projection, nil, now)
+	if d.AllowsTransfer(source.Deployment, selection, now) {
+		t.Fatal("disabled projection allowed a transfer")
+	}
+}

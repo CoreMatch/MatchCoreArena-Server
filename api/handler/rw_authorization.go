@@ -292,10 +292,17 @@ func (h *RWAuthorizationHandler) serviceSource(c *gin.Context, scope string) (RW
 }
 
 func (h *RWAuthorizationHandler) selectionAvailable(selection service.RWSelection, source RWServiceSource) (bool, error) {
-	if selection.Lobby != source.LobbyID || selection.Host != source.Host || selection.Port != source.Port {
+	if selection.Lobby != source.LobbyID || selection.Host != source.Host {
 		return false, nil
 	}
-	snapshot, err := h.dir.Snapshot(time.Now().UTC())
+	now := time.Now().UTC()
+	if selection.Previous != "" {
+		return h.dir.AllowsTransfer(source.Deployment, selection, now), nil
+	}
+	if selection.Port != source.Port {
+		return false, nil
+	}
+	snapshot, err := h.dir.Snapshot(now)
 	if err != nil {
 		return false, err
 	}
