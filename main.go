@@ -33,7 +33,7 @@ func main() {
 		}
 		appCfg.Auth.HRPAuth.ServiceClientID, appCfg.Auth.HRPAuth.ServiceClientSecret = id, secret
 	}
-	rwDirectory, pollRW, rwVerifier, rwSources, err := configureRWDirectory(
+	rwDirectory, pollRW, rwVerifier, rwSources, applyRWBinding, err := configureRWDirectory(
 		appCfg.RW, appCfg.Auth.HRPAuth.ServiceClientID, appCfg.Auth.HRPAuth.ServiceClientSecret)
 	if err != nil {
 		log.Fatalf("configure RW directory: %v", err)
@@ -100,7 +100,7 @@ func main() {
 	var rwAuthorization *handler.RWAuthorizationHandler
 	if appCfg.RW != nil {
 		rwAuthorization = handler.NewRWAuthorizationHandler(
-			service.NewRWAttemptStore(db), hrpauthClient, rwVerifier, rwDirectory, rwSources)
+			service.NewRWAttemptStore(db, applyRWBinding), hrpauthClient, rwVerifier, rwDirectory, rwSources)
 		if rwAuthorization == nil {
 			log.Fatal("RW authorization configuration is incomplete")
 		}

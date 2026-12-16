@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -39,7 +40,18 @@ func TestRWAttemptTransactions(t *testing.T) {
 	if err := migrate.ApplyMigrations(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRWAttemptStore(db)
+	var decisions int
+	store := NewRWAttemptStore(db, func(_ context.Context, deployment, attempt, core, decision string) (string, error) {
+		if deployment != "deployment-a" || attempt != rwAttemptFixture(1) ||
+			core != "0123456789abcdef0123456789abcdef" || decision != "confirm" {
+			t.Fatal("decision was not sent to its stored deployment and owner")
+		}
+		decisions++
+		if decisions == 1 {
+			return "", ErrRWDirectoryUnavailable
+		}
+		return "confirmed", nil
+	})
 	key := RWAttemptKey{ID: rwAttemptFixture(1), Challenge: rwAttemptFixture(2), Connection: rwAttemptFixture(3)}
 	subject := RWGrant{CoreUUID: "0123456789abcdef0123456789abcdef", LaunchID: rwAttemptFixture(4)}
 	dest := RWSelection{Lobby: "lobby-a", Host: "a.example.invalid", Port: 5123}
@@ -106,9 +118,22 @@ func TestRWAttemptTransactions(t *testing.T) {
 	if err != nil || retried.ExpiresAt != status.ExpiresAt {
 		t.Fatalf("idempotent retry extended binding deadline: before=%s after=%s err=%v", status.ExpiresAt, retried.ExpiresAt, err)
 	}
+	if _, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "confirmed"); !errors.Is(err, ErrRWDirectoryUnavailable) {
+		t.Fatalf("lost Cascade reply did not fail closed: %v", err)
+	}
+	status, err = store.BindingStatus(ctx, key.ID, subject.LaunchID, subject.CoreUUID, labels)
+	if err != nil || status.State != "pending" {
+		t.Fatalf("uncertain decision was reported as terminal: %+v, %v", status, err)
+	}
+	if _, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "cancelled"); !errors.Is(err, ErrRWAttemptConflict) {
+		t.Fatalf("uncertain confirmation could be reversed: %v", err)
+	}
 	status, err = store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "confirmed")
 	if err != nil || status.State != "confirmed" {
 		t.Fatalf("confirmation failed: %+v, %v", status, err)
+	}
+	if status, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "confirmed"); err != nil || status.State != "confirmed" || decisions != 2 {
+		t.Fatalf("recorded confirmation was not idempotent: %+v, %v; callbacks=%d", status, err, decisions)
 	}
 	if _, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "cancelled"); !errors.Is(err, ErrRWAttemptConflict) {
 		t.Fatalf("decision reversal was accepted: %v", err)

@@ -61,6 +61,7 @@ var migrations = []Migration{
 	{Version: 6, Name: "seasons", Run: applyV6},
 	{Version: 7, Name: "bedwars_room_lifecycle", Run: applyV7},
 	{Version: 8, Name: "rw_connection_attempts", Run: applyV8},
+	{Version: 9, Name: "rw_binding_decision_intent", Run: applyV9},
 }
 
 // RunMigrations 连接数据库并执行迁移，启动时调用。

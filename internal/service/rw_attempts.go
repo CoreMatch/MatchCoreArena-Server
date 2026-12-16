@@ -52,10 +52,15 @@ type RWBindingStatus struct {
 }
 
 type RWAttemptStore struct {
-	db *sql.DB
+	db           *sql.DB
+	applyBinding RWBindingApplier
 }
 
-func NewRWAttemptStore(db *sql.DB) *RWAttemptStore { return &RWAttemptStore{db: db} }
+type RWBindingApplier func(ctx context.Context, deployment, attempt, core, decision string) (string, error)
+
+func NewRWAttemptStore(db *sql.DB, applyBinding RWBindingApplier) *RWAttemptStore {
+	return &RWAttemptStore{db: db, applyBinding: applyBinding}
+}
 
 func (s *RWAttemptStore) Register(ctx context.Context, deployment string, key RWAttemptKey, destination RWSelection) error {
 	id, challenge, connection, ok := rwAttemptBytes(key)
@@ -259,7 +264,8 @@ func (s *RWAttemptStore) BindingStatus(ctx context.Context, attemptID, launchID,
 	var expires sql.NullTime
 	var expired bool
 	err = tx.QueryRowContext(ctx, `SELECT lobby_id,
-		CASE WHEN binding_state IS NOT NULL THEN binding_state ELSE state END,
+		CASE WHEN binding_state IN ('confirmed', 'cancelled') AND binding_decision_intent IS NULL THEN 'conflict'
+		     WHEN binding_state IS NOT NULL THEN binding_state ELSE state END,
 		game_uuid, game_name, binding_expires_at,
 		COALESCE(binding_expires_at <= UTC_TIMESTAMP(6), FALSE)
 		FROM rw_connection_attempts
@@ -321,44 +327,89 @@ func (s *RWAttemptStore) DecideBinding(ctx context.Context, attemptID, launchID,
 		(decision != "confirmed" && decision != "cancelled") {
 		return RWBindingStatus{}, ErrRWAttemptInvalid
 	}
+	deployment, status, err := s.reserveBindingDecision(ctx, id, launch, core, decision)
+	if err != nil || status.State != "" {
+		return status, err
+	}
+	if s.applyBinding == nil {
+		return RWBindingStatus{}, ErrRWDirectoryUnavailable
+	}
+	action := "confirm"
+	if decision == "cancelled" {
+		action = "cancel"
+	}
+	remote, err := s.applyBinding(ctx, deployment, attemptID, coreUUID, action)
+	if err != nil {
+		return RWBindingStatus{}, err
+	}
+	if remote != decision && remote != "conflict" && remote != "expired" {
+		return RWBindingStatus{}, ErrRWDirectoryUnavailable
+	}
+	// The same signed-in caller may repeat a reserved decision if the remote
+	// response or this write was lost. Never finalize before Cascade replies.
+	result, err := s.db.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = ?
+		WHERE attempt_id = ? AND binding_decision_intent = ? AND binding_state IN ('pending', 'expired')
+		  AND purge_at > UTC_TIMESTAMP(6)`, remote, id, decision)
+	if err != nil {
+		return RWBindingStatus{}, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return RWBindingStatus{}, err
+	}
+	if n == 0 {
+		var recorded string
+		if err := s.db.QueryRowContext(ctx, `SELECT binding_state FROM rw_connection_attempts
+			WHERE attempt_id = ? AND binding_decision_intent = ? AND purge_at > UTC_TIMESTAMP(6)`,
+			id, decision).Scan(&recorded); err != nil || recorded != remote {
+			return RWBindingStatus{}, ErrRWAttemptConflict
+		}
+	}
+	return RWBindingStatus{State: remote}, nil
+}
+
+func (s *RWAttemptStore) reserveBindingDecision(ctx context.Context, id, launch, core []byte, decision string) (string, RWBindingStatus, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return RWBindingStatus{}, err
+		return "", RWBindingStatus{}, err
 	}
 	defer tx.Rollback()
-	var state sql.NullString
+	var state, intent sql.NullString
+	var deployment string
 	var expired bool
-	err = tx.QueryRowContext(ctx, `SELECT binding_state, COALESCE(binding_expires_at <= UTC_TIMESTAMP(6), FALSE)
+	err = tx.QueryRowContext(ctx, `SELECT deployment, binding_state, binding_decision_intent,
+		COALESCE(binding_expires_at <= UTC_TIMESTAMP(6), FALSE)
 		FROM rw_connection_attempts WHERE attempt_id = ? AND launch_id = ? AND core_uuid = ?
-		FOR UPDATE`, id, launch, core).Scan(&state, &expired)
+		  AND purge_at > UTC_TIMESTAMP(6) FOR UPDATE`, id, launch, core).Scan(&deployment, &state, &intent, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RWBindingStatus{}, ErrRWAttemptUnknown
+		return "", RWBindingStatus{}, ErrRWAttemptUnknown
 	}
 	if err != nil {
-		return RWBindingStatus{}, err
+		return "", RWBindingStatus{}, err
 	}
 	if state.Valid && state.String == "pending" && expired {
 		if _, err := tx.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = 'expired'
 			WHERE attempt_id = ? AND binding_state = 'pending'`, id); err != nil {
-			return RWBindingStatus{}, err
+			return "", RWBindingStatus{}, err
 		}
 		if err := tx.Commit(); err != nil {
-			return RWBindingStatus{}, err
+			return "", RWBindingStatus{}, err
 		}
-		return RWBindingStatus{State: "expired"}, ErrRWAttemptExpired
+		return "", RWBindingStatus{State: "expired"}, ErrRWAttemptExpired
 	}
-	if state.Valid && state.String == decision {
-		return RWBindingStatus{State: state.String}, tx.Commit()
+	if intent.Valid && intent.String == decision &&
+		(state.String == decision || state.String == "conflict" || state.String == "expired") {
+		return "", RWBindingStatus{State: state.String}, tx.Commit()
 	}
-	if !state.Valid || state.String != "pending" {
-		return RWBindingStatus{}, ErrRWAttemptConflict
+	if state.String != "pending" || (intent.Valid && intent.String != decision) {
+		return "", RWBindingStatus{}, ErrRWAttemptConflict
 	}
-	if err := rwTransition(ctx, tx, `UPDATE rw_connection_attempts SET binding_state = ?
-		WHERE attempt_id = ? AND binding_state = 'pending' AND binding_expires_at > UTC_TIMESTAMP(6)`,
-		decision, id); err != nil {
-		return RWBindingStatus{}, err
+	if !intent.Valid {
+		return deployment, RWBindingStatus{}, rwTransition(ctx, tx, `UPDATE rw_connection_attempts
+			SET binding_decision_intent = ? WHERE attempt_id = ? AND binding_state = 'pending'
+			  AND binding_expires_at > UTC_TIMESTAMP(6)`, decision, id)
 	}
-	return RWBindingStatus{State: decision}, nil
+	return deployment, RWBindingStatus{}, tx.Commit()
 }
 
 func rwTransition(ctx context.Context, tx *sql.Tx, query string, params ...any) error {

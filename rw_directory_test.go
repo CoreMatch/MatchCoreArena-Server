@@ -23,19 +23,22 @@ func TestConfigureRWDirectoryBuildsInboundAndOutboundCredentials(t *testing.T) {
 			CascadeClientID: "cascade-a-service",
 		}},
 	}
-	directory, poll, verifier, sources, err := configureRWDirectory(cfg, "arena-verifier", "verifier-secret")
+	directory, poll, verifier, sources, apply, err := configureRWDirectory(cfg, "arena-verifier", "verifier-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if directory == nil || poll == nil || verifier == nil || len(sources) != 1 ||
+	if directory == nil || poll == nil || verifier == nil || apply == nil || len(sources) != 1 ||
 		sources[0].Deployment != "cascade-a" || sources[0].ClientID != "cascade-a-service" {
 		t.Fatalf("incomplete RW runtime: directory=%v poll=%v verifier=%v sources=%+v", directory, poll != nil, verifier != nil, sources)
+	}
+	if _, err := apply(t.Context(), "unconfigured", "attempt", "core", "confirm"); err == nil {
+		t.Fatal("unconfigured deployment accepted a binding decision")
 	}
 }
 
 func TestConfigureRWDirectoryRemainsDisabledWithoutConfig(t *testing.T) {
-	directory, poll, verifier, sources, err := configureRWDirectory(nil, "", "")
-	if err != nil || directory != nil || poll != nil || verifier != nil || sources != nil {
+	directory, poll, verifier, sources, apply, err := configureRWDirectory(nil, "", "")
+	if err != nil || directory != nil || poll != nil || verifier != nil || sources != nil || apply != nil {
 		t.Fatalf("RW defaults enabled unexpectedly: directory=%v poll=%v verifier=%v sources=%v err=%v",
 			directory, poll != nil, verifier != nil, sources, err)
 	}
