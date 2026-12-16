@@ -210,6 +210,24 @@ func TestRWApprovalResolvesCoreIdentityServerSide(t *testing.T) {
 	}
 }
 
+func TestRWBindingStatusExposesAccountOnlyForOwnedPendingAttempt(t *testing.T) {
+	attempts := &rwTestAttempts{}
+	r := newRWAuthorizationRouter(t, attempts, &rwTestIdentity{uuid: "0123456789abcdef0123456789abcdef"},
+		&rwTestServiceVerifier{clientID: "cascade-a-client"})
+	for state, want := range map[string]string{"pending": "42", "confirmed": "", "waiting": ""} {
+		attempts.status = service.RWBindingStatus{State: state}
+		body := `{"attempt_id":"` + rwTestOpaque + `","launch_id":"` + rwTestOpaque + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/rw/bindings/status", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer human-token")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || w.Header().Get("X-Arena-Account-UID") != want {
+			t.Fatalf("status %s did not have the expected account header: %d %s", state, w.Code, w.Body)
+		}
+	}
+}
+
 func TestRWBindingDecisionMapsPublicDecisionToTerminalState(t *testing.T) {
 	attempts := &rwTestAttempts{}
 	identity := &rwTestIdentity{uuid: "0123456789abcdef0123456789abcdef"}

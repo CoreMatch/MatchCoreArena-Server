@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,6 +148,9 @@ func (h *RWAuthorizationHandler) BindingStatus(c *gin.Context) {
 	if err != nil {
 		writeRWAttemptError(c, err)
 		return
+	}
+	if status.State == "pending" {
+		c.Header("X-Arena-Account-UID", strconv.FormatInt(middleware.GetUID(c), 10))
 	}
 	response.OK(c, "RW binding status", status)
 }
