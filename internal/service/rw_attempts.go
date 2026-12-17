@@ -262,15 +262,15 @@ func (s *RWAttemptStore) BindingStatus(ctx context.Context, attemptID, launchID,
 	var lobbyID string
 	var name, gameUUID sql.NullString
 	var expires sql.NullTime
-	var expired bool
+	var reserved, expired bool
 	err = tx.QueryRowContext(ctx, `SELECT lobby_id,
 		CASE WHEN binding_state IN ('confirmed', 'cancelled') AND binding_decision_intent IS NULL THEN 'conflict'
 		     WHEN binding_state IS NOT NULL THEN binding_state ELSE state END,
-		game_uuid, game_name, binding_expires_at,
+		game_uuid, game_name, binding_expires_at, binding_decision_intent IS NOT NULL,
 		COALESCE(binding_expires_at <= UTC_TIMESTAMP(6), FALSE)
 		FROM rw_connection_attempts
 		WHERE attempt_id = ? AND launch_id = ? AND core_uuid = ? AND purge_at > UTC_TIMESTAMP(6)
-		FOR UPDATE`, id, launch, core).Scan(&lobbyID, &state, &gameUUID, &name, &expires, &expired)
+		FOR UPDATE`, id, launch, core).Scan(&lobbyID, &state, &gameUUID, &name, &expires, &reserved, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RWBindingStatus{}, ErrRWAttemptUnknown
 	}
@@ -282,6 +282,10 @@ func (s *RWAttemptStore) BindingStatus(ctx context.Context, attemptID, launchID,
 			return RWBindingStatus{}, ErrRWAttemptConflict
 		}
 		if expired {
+			if reserved {
+				// The prompt expired, but Cascade may already have committed the decision.
+				return RWBindingStatus{State: "waiting"}, tx.Commit()
+			}
 			_, err := tx.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = 'expired'
 				WHERE attempt_id = ? AND binding_state = 'pending' AND binding_expires_at <= UTC_TIMESTAMP(6)`, id)
 			if err != nil {
@@ -348,7 +352,7 @@ func (s *RWAttemptStore) DecideBinding(ctx context.Context, attemptID, launchID,
 	// The same signed-in caller may repeat a reserved decision if the remote
 	// response or this write was lost. Never finalize before Cascade replies.
 	result, err := s.db.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = ?
-		WHERE attempt_id = ? AND binding_decision_intent = ? AND binding_state IN ('pending', 'expired')
+		WHERE attempt_id = ? AND binding_decision_intent = ? AND binding_state = 'pending'
 		  AND purge_at > UTC_TIMESTAMP(6)`, remote, id, decision)
 	if err != nil {
 		return RWBindingStatus{}, err
@@ -387,6 +391,21 @@ func (s *RWAttemptStore) reserveBindingDecision(ctx context.Context, id, launch,
 	if err != nil {
 		return "", RWBindingStatus{}, err
 	}
+	if intent.Valid {
+		if intent.String != decision {
+			return "", RWBindingStatus{}, ErrRWAttemptConflict
+		}
+		switch state.String {
+		case decision, "conflict", "expired":
+			return "", RWBindingStatus{State: state.String}, tx.Commit()
+		case "pending":
+			// This action was reserved before the deadline. Cascade decides whether
+			// it was applied in time; do not turn a lost reply into a local expiry.
+			return deployment, RWBindingStatus{}, tx.Commit()
+		default:
+			return "", RWBindingStatus{}, ErrRWAttemptConflict
+		}
+	}
 	if state.Valid && state.String == "pending" && expired {
 		if _, err := tx.ExecContext(ctx, `UPDATE rw_connection_attempts SET binding_state = 'expired'
 			WHERE attempt_id = ? AND binding_state = 'pending'`, id); err != nil {
@@ -397,19 +416,12 @@ func (s *RWAttemptStore) reserveBindingDecision(ctx context.Context, id, launch,
 		}
 		return "", RWBindingStatus{State: "expired"}, ErrRWAttemptExpired
 	}
-	if intent.Valid && intent.String == decision &&
-		(state.String == decision || state.String == "conflict" || state.String == "expired") {
-		return "", RWBindingStatus{State: state.String}, tx.Commit()
-	}
-	if state.String != "pending" || (intent.Valid && intent.String != decision) {
+	if state.String != "pending" {
 		return "", RWBindingStatus{}, ErrRWAttemptConflict
 	}
-	if !intent.Valid {
-		return deployment, RWBindingStatus{}, rwTransition(ctx, tx, `UPDATE rw_connection_attempts
-			SET binding_decision_intent = ? WHERE attempt_id = ? AND binding_state = 'pending'
-			  AND binding_expires_at > UTC_TIMESTAMP(6)`, decision, id)
-	}
-	return deployment, RWBindingStatus{}, tx.Commit()
+	return deployment, RWBindingStatus{}, rwTransition(ctx, tx, `UPDATE rw_connection_attempts
+		SET binding_decision_intent = ? WHERE attempt_id = ? AND binding_state = 'pending'
+		  AND binding_expires_at > UTC_TIMESTAMP(6)`, decision, id)
 }
 
 func rwTransition(ctx context.Context, tx *sql.Tx, query string, params ...any) error {

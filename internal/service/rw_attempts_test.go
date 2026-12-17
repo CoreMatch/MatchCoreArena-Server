@@ -125,12 +125,19 @@ func TestRWAttemptTransactions(t *testing.T) {
 	if err != nil || status.State != "pending" {
 		t.Fatalf("uncertain decision was reported as terminal: %+v, %v", status, err)
 	}
+	if _, err := db.ExecContext(ctx, "UPDATE rw_connection_attempts SET binding_expires_at = UTC_TIMESTAMP(6) WHERE attempt_id = ?", rwOpaqueBytes(key.ID)); err != nil {
+		t.Fatal(err)
+	}
+	status, err = store.BindingStatus(ctx, key.ID, subject.LaunchID, subject.CoreUUID, labels)
+	if err != nil || status != (RWBindingStatus{State: "waiting"}) {
+		t.Errorf("deadline should close consent without guessing an uncertain outcome: %+v, %v", status, err)
+	}
 	if _, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "cancelled"); !errors.Is(err, ErrRWAttemptConflict) {
-		t.Fatalf("uncertain confirmation could be reversed: %v", err)
+		t.Errorf("uncertain confirmation reversal should conflict: %v", err)
 	}
 	status, err = store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "confirmed")
 	if err != nil || status.State != "confirmed" {
-		t.Fatalf("confirmation failed: %+v, %v", status, err)
+		t.Fatalf("exact confirmation replay after deadline failed: %+v, %v", status, err)
 	}
 	if status, err := store.DecideBinding(ctx, key.ID, subject.LaunchID, subject.CoreUUID, "confirmed"); err != nil || status.State != "confirmed" || decisions != 2 {
 		t.Fatalf("recorded confirmation was not idempotent: %+v, %v; callbacks=%d", status, err, decisions)
@@ -143,6 +150,28 @@ func TestRWAttemptTransactions(t *testing.T) {
 	}
 	if _, err := store.BindingStatus(ctx, key.ID, subject.LaunchID, "fedcba9876543210fedcba9876543210", labels); !errors.Is(err, ErrRWAttemptUnknown) {
 		t.Fatalf("confirmed attempt leaked to a different account: %v", err)
+	}
+	unreserved := RWAttemptKey{ID: rwAttemptFixture(5), Challenge: rwAttemptFixture(6), Connection: rwAttemptFixture(7)}
+	if err := store.Register(ctx, "deployment-a", unreserved, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Approve(ctx, unreserved.ID, unreserved.Challenge, dest, subject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Consume(ctx, "deployment-a", unreserved); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SubmitPendingBinding(ctx, "deployment-a", unreserved, "unreserved-game-id", "Pilot"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE rw_connection_attempts SET binding_expires_at = UTC_TIMESTAMP(6) WHERE attempt_id = ?", rwOpaqueBytes(unreserved.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := store.DecideBinding(ctx, unreserved.ID, subject.LaunchID, subject.CoreUUID, "confirmed"); !errors.Is(err, ErrRWAttemptExpired) || status.State != "expired" || decisions != 2 {
+		t.Fatalf("expired attempt without a prior decision was dispatched: %+v, %v; callbacks=%d", status, err, decisions)
+	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM rw_connection_attempts WHERE attempt_id = ?", rwOpaqueBytes(unreserved.ID)); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, "UPDATE rw_connection_attempts SET expires_at = UTC_TIMESTAMP(6), purge_at = UTC_TIMESTAMP(6) WHERE attempt_id = ?", rwOpaqueBytes(key.ID)); err != nil {
 		t.Fatal(err)
