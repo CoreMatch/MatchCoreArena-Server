@@ -551,6 +551,7 @@ func (c *Client) verifyDesktop(ctx context.Context, token string) (*TokenResult,
 		Data struct {
 			UID      int64    `json:"uid"`
 			UUID     string   `json:"uuid"`
+			Username string   `json:"username"`
 			Client   string   `json:"client_id"`
 			Family   string   `json:"family_id"`
 			Service  *bool    `json:"is_service"`
@@ -565,5 +566,5 @@ func (c *Client) verifyDesktop(ctx context.Context, token string) (*TokenResult,
 	if d.UID <= 0 || d.UUID == "" || d.Client != "samuel-desktop" || d.Family == "" || d.Service == nil || *d.Service || d.Resource != arenaResource || len(d.Scopes) != 1 || d.Scopes[0] != "arena.play" {
 		return nil, ErrTokenInvalid
 	}
-	return &TokenResult{UID: d.UID, DesktopUUID: d.UUID, Scopes: d.Scopes}, nil
+	return &TokenResult{UID: d.UID, DesktopUUID: d.UUID, DesktopName: d.Username, Scopes: d.Scopes}, nil
 }

@@ -13,7 +13,8 @@ import (
 
 const (
 	// ContextKeyUID 当前请求的用户 UID。
-	ContextKeyUID = "uid"
+	ContextKeyUID         = "uid"
+	ContextKeyDesktopName = "desktop_name"
 	// ContextKeyScopes 当前请求的 token scopes。
 	ContextKeyScopes = "scopes"
 	// ContextKeyAccessToken 当前请求的 access_token（用于 logout 等场景）。
@@ -56,6 +57,7 @@ func Auth(v auth.Verifier) gin.HandlerFunc {
 		}
 
 		c.Set(ContextKeyUID, result.UID)
+		c.Set(ContextKeyDesktopName, result.DesktopName)
 		c.Set(ContextKeyScopes, result.Scopes)
 		c.Set(ContextKeyAccessToken, token)
 		c.Set(ContextKeyOps, result.Ops)

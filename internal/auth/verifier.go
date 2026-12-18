@@ -16,6 +16,7 @@ import (
 // 经 HRPAuth /user 校验的玩家令牌为 false。
 type TokenResult struct {
 	DesktopUUID string
+	DesktopName string
 	UID         int64
 	Scopes      []string
 	Ops         bool

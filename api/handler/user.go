@@ -29,6 +29,7 @@ func (h *UserHandler) GetMe(c *gin.Context) {
 		response.Fail(c, "获取用户信息失败", err)
 		return
 	}
+	user.Username = c.GetString(middleware.ContextKeyDesktopName)
 	response.OK(c, "获取用户信息成功", user)
 }
 

@@ -8,6 +8,7 @@ import (
 
 // User 用户模型。
 type User struct {
+	Username   string `json:"username,omitempty"`
 	UID        int64  `json:"uid"`
 	Level      int    `json:"level"`
 	Experience int64  `json:"experience"`
@@ -47,15 +48,25 @@ func (s *userService) GetByUID(ctx context.Context, uid int64) (*User, error) {
 
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("用户不存在")
+			return nil, errNoPlayer
 		}
 		return nil, fmt.Errorf("查询用户信息失败: %w", err)
 	}
 	return &u, nil
 }
 
-// GetMe 获取当前用户完整信息（骨架 stub）。
+var errNoPlayer = fmt.Errorf("用户不存在")
+
 func (s *userService) GetMe(ctx context.Context, uid int64) (*User, error) {
+	user, err := s.GetByUID(ctx, uid)
+	if err != errNoPlayer || uid <= 0 {
+		return user, err
+	}
+	// Concurrent first login and queue admission share a unique UID. Never
+	// update a soft-deleted row or initialize any other player's statistics.
+	if _, err = s.db.ExecContext(ctx, "INSERT IGNORE INTO users (uid) VALUES (?)", uid); err != nil {
+		return nil, err
+	}
 	return s.GetByUID(ctx, uid)
 }
 

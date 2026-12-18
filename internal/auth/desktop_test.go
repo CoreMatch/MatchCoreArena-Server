@@ -10,7 +10,7 @@ import (
 )
 
 func TestDesktopAdmission(t *testing.T) {
-	const valid = `{"data":{"uid":7,"uuid":"owner","client_id":"samuel-desktop","family_id":"family","resource":"https://arena.mcnb.dev","scopes":["arena.play"],"is_service":false}}`
+	const valid = `{"data":{"uid":7,"uuid":"owner","username":"PlayerOne","client_id":"samuel-desktop","family_id":"family","resource":"https://arena.mcnb.dev","scopes":["arena.play"],"is_service":false}}`
 	var attempts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -50,7 +50,7 @@ func TestDesktopAdmission(t *testing.T) {
 	client := newServiceTestClient(t, srv.URL)
 	v := NewTokenVerifier(client, nil, "sc1_good", nil)
 	result, err := v.Verify(t.Context(), "sc1_good")
-	if err != nil || result.Ops || result.UID != 7 {
+	if err != nil || result.Ops || result.UID != 7 || result.DesktopName != "PlayerOne" {
 		t.Fatal(result, err)
 	}
 	if uuid, err := client.LookupTokenUUID(t.Context(), "sc1_good", 7); err != nil || uuid != "owner" {
