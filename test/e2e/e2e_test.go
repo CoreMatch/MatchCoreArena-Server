@@ -40,7 +40,7 @@ import (
 const (
 	reporterToken    = "e2e-report-token"
 	maintenanceToken = "e2e-maintenance-token"
-	e2eDSNDefault    = "mca:mca-e2e-pass@tcp(127.0.0.1:13306)/mca_e2e?parseTime=true&charset=utf8mb4"
+	e2eDSNDefault    = "mca:mca-e2e-pass@tcp(127.0.0.1:13306)/mca_e2e?parseTime=true&charset=utf8mb4&time_zone=%27%2B00%3A00%27"
 )
 
 // uuid→uid 映射（HRPAuth stub 解析用）。

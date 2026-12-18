@@ -58,6 +58,9 @@ func main() {
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&parseTime=true",
 		appCfg.Database.User, appCfg.Database.Password,
 		appCfg.Database.Host, appCfg.Database.Port, appCfg.Database.Name)
+	// The driver decodes TIMESTAMP as UTC. Use the same clock for NOW()
+	// and invitation expiry even when MariaDB runs in a local time zone.
+	dsn += "&time_zone=%27%2B00%3A00%27"
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		log.Fatalf("数据库连接失败: %v", err)
