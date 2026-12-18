@@ -112,6 +112,7 @@ func Register(r *gin.Engine, db *sql.DB, oauthClient *auth.Client, ver auth.Veri
 		api.POST("/matchmaking/join", matchmakingH.Join)
 		api.DELETE("/matchmaking/leave", matchmakingH.Leave)
 		api.GET("/matchmaking/status", matchmakingH.Status)
+		api.GET("/rw/matchmaking/assignment/:coreUuid", matchmakingH.RWAssignment)
 		api.GET("/matchmaking/assignment/:uuid", matchmakingH.Assignment) // 仅 OPS（handler 内门控）
 		api.GET("/matchmaking/rejoin/:groupId", bedWarsH.Rejoin)
 		api.GET("/matchmaking/rooms/:server", bedWarsH.Rooms)

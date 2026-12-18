@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"encoding/hex"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -75,17 +77,31 @@ func (h *MatchmakingHandler) Status(c *gin.Context) {
 // Velocity 代理插件），玩家令牌一律 403。响应只含路由所需的最小
 // 信息，不回显成员名单与评分。
 func (h *MatchmakingHandler) Assignment(c *gin.Context) {
+	h.assignment(c, c.Param("uuid"), false)
+}
+
+func (h *MatchmakingHandler) RWAssignment(c *gin.Context) {
+	h.assignment(c, c.Param("coreUuid"), true)
+}
+
+func (h *MatchmakingHandler) assignment(c *gin.Context, uuid string, requireCoreUUID bool) {
 	if !middleware.GetOps(c) {
 		response.FailCode(c, apperr.CodeOAuthInsufficientScope, "成局分配查询仅对 OPS 级凭据开放")
 		return
 	}
 
-	uuid := c.Param("uuid")
 	if uuid == "" {
 		response.FailCode(c, apperr.CodeMCAInvalidRequest, "uuid 不能为空")
 		return
 	}
 
+	if requireCoreUUID {
+		decoded, err := hex.DecodeString(uuid)
+		if err != nil || len(decoded) != 16 || uuid != hex.EncodeToString(decoded) || uuid == strings.Repeat("0", 32) {
+			response.FailCode(c, apperr.CodeMCAInvalidRequest, "Expected a compact Core account UUID")
+			return
+		}
+	}
 	asn, err := h.svc.Assignment(c.Request.Context(), uuid)
 	if err != nil {
 		response.Fail(c, "查询成局分配失败", err)
