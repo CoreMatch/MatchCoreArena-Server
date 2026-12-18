@@ -118,3 +118,25 @@ func TestApplyFailureNotRecorded(t *testing.T) {
 		t.Errorf("重跑成功后 v1/v2 均应记录: %v", applied)
 	}
 }
+
+func TestLegacyTeamResults(t *testing.T) {
+	db := openE2EDB(t)
+	if _, err := db.Exec("CREATE TABLE matches (winner_uid BIGINT NOT NULL, loser_uid BIGINT NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO matches VALUES (7,8)"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := applyV10(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("INSERT INTO matches(winner_team_id) VALUES ('blue')"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM matches WHERE survival_rate=1 AND ((winner_uid=7 AND loser_uid=8 AND winner_team_id IS NULL) OR (winner_uid=0 AND loser_uid=0 AND winner_team_id='blue'))").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+}
