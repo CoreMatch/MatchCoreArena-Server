@@ -45,7 +45,7 @@ func newServiceFakeServer(t *testing.T, f *serviceFake) *httptest.Server {
 			body := `{"success":true,"data":{"access_token":"svc-token","expires_in":` +
 				f.expiresIn + `},"access_token":"svc-token","expires_in":` + f.expiresIn + `}`
 			_, _ = w.Write([]byte(body))
-		case r.URL.Path == "/services/users/uuid-1" || r.URL.Path == "/internal/verify-token":
+		case r.URL.Path == "/yggdrasil-api/admin/profile-owner/00112233445566778899aabbccddeeff" || r.URL.Path == "/services/users/uuid-1" || r.URL.Path == "/internal/verify-token":
 			f.lastBearer.Store(r.Header.Get("Authorization"))
 			if f.lookupCode != 0 {
 				w.WriteHeader(f.lookupCode)
@@ -212,5 +212,25 @@ func TestLookupUserByUUID_UpstreamError(t *testing.T) {
 	_, err := cli.LookupUserByUUID(context.Background(), "uuid-1")
 	if !errors.Is(err, ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
+	}
+}
+
+func TestProfileOwnerUsesServiceIdentity(t *testing.T) {
+	const id = "00112233-4455-6677-8899-AABBCCDDEEFF"
+	for _, tc := range []struct {
+		body, owner string
+		err         error
+	}{
+		{`{"success":true,"data":{"core_uuid":"11112233445566778899aabbccddeeff"}}`, "11112233445566778899aabbccddeeff", nil},
+		{`{"success":true,"data":{"core_uuid":null}}`, "", ErrUserNotFound},
+		{`{"success":true,"data":{}}`, "", ErrUpstream},
+		{`{"success":true,"data":{"core_uuid":"bad"}}`, "", ErrUpstream},
+	} {
+		f := &serviceFake{lookupBody: tc.body}
+		cli := newServiceTestClient(t, newServiceFakeServer(t, f).URL)
+		owner, err := cli.LookupProfileOwner(t.Context(), id)
+		if owner != tc.owner || err != tc.err || f.lastBearer.Load() != "Bearer svc-token" {
+			t.Fatalf("owner lookup failed %q %v", owner, err)
+		}
 	}
 }
