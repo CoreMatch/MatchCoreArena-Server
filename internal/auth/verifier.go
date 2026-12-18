@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -14,9 +15,10 @@ import (
 // Ops 标记 OPS 级凭据（运维令牌与 tokens.yaml 服务令牌）；
 // 经 HRPAuth /user 校验的玩家令牌为 false。
 type TokenResult struct {
-	UID    int64
-	Scopes []string
-	Ops    bool
+	DesktopUUID string
+	UID         int64
+	Scopes      []string
+	Ops         bool
 }
 
 // Verifier 定义 token 校验接口。
@@ -48,6 +50,12 @@ func NewTokenVerifier(client *Client, redis *goredis.Client, maintenanceToken st
 // Verify 通过 HRPAuth /user 校验 token 并提取 uid。
 // 结果缓存5分钟。
 func (v *TokenVerifier) Verify(ctx context.Context, token string) (*TokenResult, error) {
+	// Live desktop leases must never be authorized by a cached user,
+	// static operations token, or unbound verification.
+	if strings.HasPrefix(token, "sc1_") {
+		return v.client.verifyDesktop(ctx, token)
+	}
+
 	// 0. 校验是否为运维超级凭据
 	if v.maintenanceToken != "" && token == v.maintenanceToken {
 		return &TokenResult{

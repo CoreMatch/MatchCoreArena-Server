@@ -32,7 +32,7 @@ const (
 func Auth(v auth.Verifier) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := extractToken(c)
-		if token == "" {
+		if token == "" || strings.HasPrefix(token, "sc1_") && (c.Query("access_token") != "" || strings.HasPrefix(c.FullPath(), "/api/rw/") || c.FullPath() == "/api/auth/logout") {
 			response.FailCode(c, apperr.CodeOAuthLoginRequired, "缺少 Authorization Bearer token")
 			c.Abort()
 			return

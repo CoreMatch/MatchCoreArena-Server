@@ -456,6 +456,16 @@ func (c *Client) LookupUserByUUID(ctx context.Context, uuid string) (int64, erro
 
 // LookupTokenUUID resolves the caller's Core UUID using the existing OPS contract.
 func (c *Client) LookupTokenUUID(ctx context.Context, userToken string, uid int64) (string, error) {
+	if strings.HasPrefix(userToken, "sc1_") {
+		result, err := c.verifyDesktop(ctx, userToken)
+		if err != nil {
+			return "", err
+		}
+		if result.UID != uid {
+			return "", ErrTokenInvalid
+		}
+		return result.DesktopUUID, nil
+	}
 	serviceToken, err := c.serviceToken(ctx)
 	if err != nil {
 		return "", err
@@ -510,4 +520,50 @@ type tokenResponse struct {
 	ExpiresIn    int    `json:"expires_in"`
 	TokenType    string `json:"token_type"`
 	Scope        string `json:"scope"`
+}
+
+const arenaResource = "https://arena.mcnb.dev"
+
+func (c *Client) verifyDesktop(ctx context.Context, token string) (*TokenResult, error) {
+	svc, err := c.serviceToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, _ := json.Marshal(map[string]string{"token": token, "resource": arenaResource})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/internal/verify-token", bytes.NewReader(body))
+	if err != nil {
+		return nil, ErrUpstream
+	}
+	req.Header.Set("Authorization", "Bearer "+svc)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, ErrUpstream
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, ErrTokenInvalid
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, ErrUpstream
+	}
+	var envelope struct {
+		Data struct {
+			UID      int64    `json:"uid"`
+			UUID     string   `json:"uuid"`
+			Client   string   `json:"client_id"`
+			Family   string   `json:"family_id"`
+			Service  *bool    `json:"is_service"`
+			Resource string   `json:"resource"`
+			Scopes   []string `json:"scopes"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&envelope) != nil {
+		return nil, ErrUpstream
+	}
+	d := envelope.Data
+	if d.UID <= 0 || d.UUID == "" || d.Client != "samuel-desktop" || d.Family == "" || d.Service == nil || *d.Service || d.Resource != arenaResource || len(d.Scopes) != 1 || d.Scopes[0] != "arena.play" {
+		return nil, ErrTokenInvalid
+	}
+	return &TokenResult{UID: d.UID, DesktopUUID: d.UUID, Scopes: d.Scopes}, nil
 }
