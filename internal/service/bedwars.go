@@ -19,10 +19,7 @@ const (
 	roomFinished  = "finished"
 )
 
-var (
-	profileUUIDPattern = regexp.MustCompile("^[a-fA-F0-9]{32}$")
-	roomEventIDPattern = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
-)
+var roomEventIDPattern = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
 
 // ActiveRoomAssignment is the signed-in player's current launch destination.
 type ActiveRoomAssignment struct {
@@ -59,6 +56,7 @@ type RoomEvent struct {
 type roomAssignmentRow struct {
 	groupID                                        int64
 	matchType, formedAt, server, room, team, state string
+	profileUUID                                    string
 	rosterSize                                     int
 	deadline, dbTime                               int64
 }
@@ -67,6 +65,7 @@ func (s *matchmakingService) activeBedWarsRoom(ctx context.Context, uid int64) (
 	var row roomAssignmentRow
 	err := s.db.QueryRowContext(ctx, `
 		SELECT g.id, g.match_type, g.formed_at, b.server_name, b.room_name, gm.team_id,
+			COALESCE(gm.profile_uuid, ''),
 			l.state, UNIX_TIMESTAMP(l.join_deadline), UNIX_TIMESTAMP(),
 			(SELECT COUNT(*) FROM matchmaking_group_members WHERE group_id = g.id)
 		FROM matchmaking_active_room_members a
@@ -79,7 +78,7 @@ func (s *matchmakingService) activeBedWarsRoom(ctx context.Context, uid int64) (
 			(l.state IN ('waiting', 'starting') AND (l.join_deadline > NOW() OR l.ready))
 			OR (l.state = 'running' AND p.status IN ('present', 'reconnectable'))
 		)`, uid).Scan(&row.groupID, &row.matchType, &row.formedAt, &row.server, &row.room, &row.team,
-		&row.state, &row.deadline, &row.dbTime, &row.rosterSize)
+		&row.profileUUID, &row.state, &row.deadline, &row.dbTime, &row.rosterSize)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -96,19 +95,15 @@ func (s *matchmakingService) desktopRoom(row *roomAssignmentRow) *ActiveRoomAssi
 		expires = row.deadline
 	}
 	return &ActiveRoomAssignment{
-		GroupID: row.groupID, MatchType: row.matchType,
+		GroupID: row.groupID, MatchType: row.matchType, ProfileUUID: row.profileUUID,
 		PublicJoinTarget: JoinTarget(bw.PublicJoinTarget), GameVersion: bw.GameVersion,
 		ExpiresAt: time.Unix(expires, 0).UTC(),
 	}
 }
 
-func (s *matchmakingService) RejoinRoom(ctx context.Context, uid, groupID int64, token string) (*ActiveRoomAssignment, error) {
+func (s *matchmakingService) RejoinRoom(ctx context.Context, uid, groupID int64) (*ActiveRoomAssignment, error) {
 	if s.cfg.BedWars == nil || uid <= 0 {
 		return nil, apperr.New(apperr.CodeMCAMatchNotFound, "no active BedWars assignment")
-	}
-	profile, err := s.authClient.LookupTokenUUID(ctx, token, uid)
-	if err != nil {
-		return nil, apperr.New(apperr.CodeOAuthHRPAuthDown, "could not resolve the signed-in Armorial identity")
 	}
 	row, err := s.activeBedWarsRoom(ctx, uid)
 	if err != nil {
@@ -117,9 +112,10 @@ func (s *matchmakingService) RejoinRoom(ctx context.Context, uid, groupID int64,
 	if row == nil || row.groupID != groupID {
 		return nil, apperr.New(apperr.CodeMCAMatchNotFound, "the BedWars assignment is no longer available")
 	}
-	assignment := s.desktopRoom(row)
-	assignment.ProfileUUID = profile
-	return assignment, nil
+	if _, err := s.revalidateBoundProfile(ctx, uid, row.profileUUID); err != nil {
+		return nil, err
+	}
+	return s.desktopRoom(row), nil
 }
 
 func (s *matchmakingService) roomServer(server string) error {
@@ -167,19 +163,33 @@ func (s *matchmakingService) RoomEvent(ctx context.Context, server string, e Roo
 	}
 
 	presence := make(map[int64]string, len(e.Present)+len(e.Reconnectable))
-	for status, uuids := range map[string][]string{"present": e.Present, "reconnectable": e.Reconnectable} {
-		for _, uuid := range uuids {
-			if !roomEventIDPattern.MatchString(uuid) && !profileUUIDPattern.MatchString(uuid) {
-				return nil, apperr.New(apperr.CodeMCAInvalidRequest, "invalid player UUID")
+	if len(e.Present)+len(e.Reconnectable) > 0 {
+		bindings, boundCount, err := s.groupProfileBindings(ctx, e.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		for status, uuids := range map[string][]string{"present": e.Present, "reconnectable": e.Reconnectable} {
+			for _, rawUUID := range uuids {
+				compact, ok := normalizeCompactUUID(rawUUID)
+				if !ok {
+					return nil, apperr.New(apperr.CodeMCAInvalidRequest, "invalid player UUID")
+				}
+				uid, bound := bindings[compact]
+				if !bound {
+					if boundCount > 0 {
+						return nil, apperr.New(apperr.CodeMCABedWarsProfileMismatch,
+							"room participant does not match the Minecraft profile bound to this group")
+					}
+					uid, err = resolveUUID(ctx, s.authClient, s.redis, rawUUID)
+					if err != nil {
+						return nil, apperr.New(apperr.CodeMCAInvalidRequest, "unresolved room participant UUID")
+					}
+				}
+				if _, exists := presence[uid]; exists {
+					return nil, apperr.New(apperr.CodeMCAInvalidRequest, "duplicate room participant")
+				}
+				presence[uid] = status
 			}
-			uid, err := resolveUUID(ctx, s.authClient, s.redis, uuid)
-			if err != nil {
-				return nil, apperr.New(apperr.CodeMCAInvalidRequest, "unresolved room participant UUID")
-			}
-			if _, exists := presence[uid]; exists {
-				return nil, apperr.New(apperr.CodeMCAInvalidRequest, "duplicate room participant")
-			}
-			presence[uid] = status
 		}
 	}
 
@@ -308,6 +318,38 @@ func storeRoomPresence(ctx context.Context, tx *sql.Tx, groupID int64, presence 
 		}
 	}
 	return present, nil
+}
+
+// groupProfileBindings returns the compact Minecraft profile bound to each
+// seat of the group. An empty map with boundCount=0 denotes a legacy group
+// created before profile binding existed.
+func (s *matchmakingService) groupProfileBindings(ctx context.Context, groupID int64) (map[string]int64, int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT user_uid, COALESCE(profile_uuid, '') FROM matchmaking_group_members WHERE group_id = ?", groupID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query group profile bindings: %w", err)
+	}
+	defer rows.Close()
+	bindings := make(map[string]int64)
+	for rows.Next() {
+		var uid int64
+		var raw string
+		if err := rows.Scan(&uid, &raw); err != nil {
+			return nil, 0, fmt.Errorf("scan group profile binding: %w", err)
+		}
+		if raw == "" {
+			continue
+		}
+		compact, ok := normalizeCompactUUID(raw)
+		if !ok {
+			return nil, 0, fmt.Errorf("invalid stored profile UUID for uid %d", uid)
+		}
+		bindings[compact] = uid
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate group profile bindings: %w", err)
+	}
+	return bindings, len(bindings), nil
 }
 
 func (e *MatchmakingEngine) expireBedWarsRooms(ctx context.Context) error {

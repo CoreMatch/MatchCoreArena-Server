@@ -18,24 +18,27 @@ import (
 
 // fakeMatchmakingService 记录匹配调用，避免依赖数据库。
 type fakeMatchmakingService struct {
-	joinCalls       int
-	leaveCalls      int
-	assignmentCalls int
-	lastUID         int64
-	lastType        string
-	lastMembers     []string
-	lastUUID        string
-	joinErr         error
-	leaveErr        error
-	assignmentErr   error
-	assignment      *service.MatchAssignment
+	joinCalls              int
+	leaveCalls             int
+	assignmentCalls        int
+	profileAssignmentCalls int
+	lastUID                int64
+	lastType               string
+	lastMembers            []string
+	lastUUID               string
+	lastProfile            string
+	joinErr                error
+	leaveErr               error
+	assignmentErr          error
+	assignment             *service.MatchAssignment
 }
 
-func (f *fakeMatchmakingService) Join(_ context.Context, uid int64, matchType string, partyMembers []string) ([]*service.QueueEntry, error) {
+func (f *fakeMatchmakingService) Join(_ context.Context, uid int64, matchType string, partyMembers []string, profileUUID string) ([]*service.QueueEntry, error) {
 	f.joinCalls++
 	f.lastUID = uid
 	f.lastType = matchType
 	f.lastMembers = partyMembers
+	f.lastProfile = profileUUID
 	if f.joinErr != nil {
 		return nil, f.joinErr
 	}
@@ -69,6 +72,17 @@ func (f *fakeMatchmakingService) QueueDepth(context.Context) (map[string]int64, 
 func (f *fakeMatchmakingService) Assignment(_ context.Context, uuid string) (*service.MatchAssignment, error) {
 	f.assignmentCalls++
 	f.lastUUID = uuid
+	return f.assignmentResult()
+}
+
+func (f *fakeMatchmakingService) AssignmentForProfile(_ context.Context, profileUUID string) (*service.MatchAssignment, error) {
+	f.assignmentCalls++
+	f.profileAssignmentCalls++
+	f.lastUUID = profileUUID
+	return f.assignmentResult()
+}
+
+func (f *fakeMatchmakingService) assignmentResult() (*service.MatchAssignment, error) {
 	if f.assignmentErr != nil {
 		return nil, f.assignmentErr
 	}
@@ -107,8 +121,9 @@ func (f *fakeMatchmakingService) MyInvites(_ context.Context, uid int64) ([]*ser
 	return []*service.PartyInvite{}, nil
 }
 
-func (f *fakeMatchmakingService) AcceptInvite(_ context.Context, uid int64, inviteID int64) (*service.PartyInvite, error) {
+func (f *fakeMatchmakingService) AcceptInvite(_ context.Context, uid int64, inviteID int64, profileUUID string) (*service.PartyInvite, error) {
 	f.lastUID = uid
+	f.lastProfile = profileUUID
 	if f.joinErr != nil {
 		return nil, f.joinErr
 	}
@@ -149,7 +164,7 @@ func newMatchmakingRouter(v auth.Verifier, svc service.MatchmakingService) *gin.
 }
 
 // TestMatchmakingEndpoints 覆盖匹配端点的鉴权与错误信封
-//（契约 matchcorearena-business.yaml /api/matchmaking/*）。
+// （契约 matchcorearena-business.yaml /api/matchmaking/*）。
 func TestMatchmakingEndpoints(t *testing.T) {
 	verifier := &fakeVerifier{
 		results: map[string]*auth.TokenResult{
@@ -196,6 +211,58 @@ func TestMatchmakingEndpoints(t *testing.T) {
 		// 队伍入队返回整队条目（数组）。
 		if !strings.Contains(w.Body.String(), `"party_id":5`) {
 			t.Errorf("party join must return all member entries, body=%s", w.Body.String())
+		}
+	})
+
+	t.Run("join forwards selected Minecraft profile", func(t *testing.T) {
+		svc := &fakeMatchmakingService{}
+		r := newMatchmakingRouter(verifier, svc)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/matchmaking/join",
+			strings.NewReader(`{"match_type": "1v1", "profile_uuid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer tok-user")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201 (body=%s)", w.Code, w.Body.String())
+		}
+		if svc.lastProfile != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+			t.Errorf("profile = %q, want selected profile", svc.lastProfile)
+		}
+	})
+
+	t.Run("accept invite forwards selected Minecraft profile", func(t *testing.T) {
+		svc := &fakeMatchmakingService{}
+		r := newMatchmakingRouter(verifier, svc)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/matchmaking/invites/42/accept",
+			strings.NewReader(`{"profile_uuid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer tok-user")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+		}
+		if svc.lastProfile != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" {
+			t.Errorf("profile = %q, want invitee profile", svc.lastProfile)
+		}
+	})
+
+	t.Run("accept invite keeps legacy empty-body compatibility", func(t *testing.T) {
+		svc := &fakeMatchmakingService{}
+		r := newMatchmakingRouter(verifier, svc)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/matchmaking/invites/42/accept", nil)
+		req.Header.Set("Authorization", "Bearer tok-user")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
 		}
 	})
 
@@ -272,7 +339,7 @@ func TestMatchmakingEndpoints(t *testing.T) {
 }
 
 // TestAssignmentEndpoint 覆盖成局分配查询的 OPS 门控与信封
-//（契约 matchcorearena-business.yaml 1.9.0
+// （契约 matchcorearena-business.yaml 1.9.0
 // GET /api/matchmaking/assignment/{uuid}）。
 func TestAssignmentEndpoint(t *testing.T) {
 	verifier := &fakeVerifier{
@@ -294,7 +361,7 @@ func TestAssignmentEndpoint(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
 		}
-		if svc.assignmentCalls != 1 || svc.lastUUID != "uuid-1" {
+		if svc.assignmentCalls != 1 || svc.profileAssignmentCalls != 1 || svc.lastUUID != "uuid-1" {
 			t.Errorf("unexpected assignment call: %+v", svc)
 		}
 		if !strings.Contains(w.Body.String(), `"assigned":true`) || !strings.Contains(w.Body.String(), `"group_id":5`) {

@@ -11,8 +11,8 @@ import (
 )
 
 func TestBedWarsRoomLifecycle(t *testing.T) {
-	const alice = "10000000-0000-4000-8000-000000000001"
-	const bob = "10000000-0000-4000-8000-000000000002"
+	const alice = "20000000000040008000000000000001"
+	const bob = "20000000000040008000000000000002"
 	const rooms = "/api/matchmaking/rooms/e2e-sub-1"
 	env := setupEnv(t, func(cfg *config.AppConfig) {
 		cfg.Matchmaking.BaseRatingWindow = 1000
@@ -53,8 +53,9 @@ func TestBedWarsRoomLifecycle(t *testing.T) {
 		return nil
 	}
 	queue := func() map[string]any {
-		for _, uid := range []int64{201, 202} {
-			request("POST", "/api/matchmaking/join", userToken(uid), map[string]any{"match_type": "1v1"}, 201)
+		for uid, profile := range map[int64]string{201: alice, 202: bob} {
+			request("POST", "/api/matchmaking/join", userToken(uid),
+				map[string]any{"match_type": "1v1", "profile_uuid": profile}, 201)
 		}
 		return waitRoom("waiting")
 	}
@@ -84,15 +85,23 @@ func TestBedWarsRoomLifecycle(t *testing.T) {
 	}
 
 	request("GET", rooms, userToken(201), nil, 403)
+	if envelope := request("POST", "/api/matchmaking/join", userToken(201),
+		map[string]any{"match_type": "1v1"}, 400); envelope["code"] != "mca_bedwars_profile_required" {
+		t.Fatalf("missing profile code = %v, want mca_bedwars_profile_required", envelope["code"])
+	}
+	if envelope := request("POST", "/api/matchmaking/join", userToken(201),
+		map[string]any{"match_type": "1v1", "profile_uuid": bob}, 403); envelope["code"] != "mca_bedwars_profile_not_owned" {
+		t.Fatalf("foreign profile code = %v, want mca_bedwars_profile_not_owned", envelope["code"])
+	}
 	room := queue()
 	data := dataMap(t, rejoin(room, 201, 200))
-	if data["profile_uuid"] != "10000000000040008000000000000001" ||
+	if data["profile_uuid"] != alice ||
 		data["public_join_target"].(map[string]any)["host"] != "public-velocity.example.com" {
 		t.Fatalf("invalid launch destination or identity: %v", data)
 	}
 	assignment := dataMap(t, request("GET", "/api/matchmaking/assignment/"+alice, reporterToken, nil, 200))
-	if assignment["server"] != "e2e-sub-1" || assignment["join_target"].(map[string]any)["host"] != "10.99.0.1" {
-		t.Fatalf("invalid proxy destination: %v", assignment)
+	if assignment["server"] != "e2e-sub-1" || assignment["join_target"].(map[string]any)["host"] != "10.99.0.1" || assignment["profile_uuid"] != alice {
+		t.Fatalf("invalid proxy destination or bound profile: %v", assignment)
 	}
 	room = event(room, "start", []string{alice}, nil)
 	if room["ready"] != false || room["state"] != "waiting" {

@@ -14,7 +14,7 @@ import (
 )
 
 type bedWarsRooms interface {
-	RejoinRoom(context.Context, int64, int64, string) (*service.ActiveRoomAssignment, error)
+	RejoinRoom(context.Context, int64, int64) (*service.ActiveRoomAssignment, error)
 	Rooms(context.Context, string) ([]service.RoomLifecycle, error)
 	RoomEvent(context.Context, string, service.RoomEvent) (*service.RoomLifecycle, error)
 }
@@ -33,7 +33,7 @@ func (h *BedWarsHandler) Rejoin(c *gin.Context) {
 		response.FailCode(c, apperr.CodeMCAInvalidRequest, "invalid BedWars group ID")
 		return
 	}
-	assignment, err := h.rooms.RejoinRoom(c.Request.Context(), middleware.GetUID(c), id, middleware.GetAccessToken(c))
+	assignment, err := h.rooms.RejoinRoom(c.Request.Context(), middleware.GetUID(c), id)
 	if err != nil {
 		response.Fail(c, "could not verify the BedWars assignment", err)
 		return

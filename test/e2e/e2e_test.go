@@ -70,6 +70,11 @@ var e2eUsers = map[string]int64{
 	"e2e-uuid-18":                      118,
 }
 
+var e2eProfiles = map[string]string{
+	"20000000000040008000000000000001": "10000000000040008000000000000001",
+	"20000000000040008000000000000002": "10000000000040008000000000000002",
+}
+
 // userToken 返回 uid 对应的玩家令牌（stub /user 识别）。
 func userToken(uid int64) string { return fmt.Sprintf("user-token-%d", uid) }
 
@@ -109,6 +114,19 @@ func startStubHRPAuth(t *testing.T) *httptest.Server {
 			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(fmt.Sprintf(`{"success":true,"data":{"uid":%d,"uuid":%q}}`, uid, uuid)))
+		case strings.HasPrefix(r.URL.Path, "/yggdrasil-api/admin/profile-owner/"):
+			if r.Header.Get("Authorization") != "Bearer svc-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			profile := strings.TrimPrefix(r.URL.Path, "/yggdrasil-api/admin/profile-owner/")
+			owner, ok := e2eProfiles[profile]
+			if !ok {
+				_, _ = w.Write([]byte(`{"success":true,"data":{"core_uuid":null}}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(fmt.Sprintf(`{"success":true,"data":{"core_uuid":%q}}`, owner)))
 		case r.URL.Path == "/internal/verify-token":
 			if r.Header.Get("Authorization") != "Bearer svc-token" {
 				w.WriteHeader(http.StatusUnauthorized)

@@ -495,6 +495,40 @@ func (s *matchService) Report(ctx context.Context, reporterUID int64, in TeamRep
 		}
 	}
 
+	boundProfiles := make(map[string]int64)
+	profileBound := false
+	if managedRoom {
+		rows, err := tx.QueryContext(ctx,
+			"SELECT user_uid, COALESCE(profile_uuid, '') FROM matchmaking_group_members WHERE group_id = ?",
+			in.MatchmakingGroupID)
+		if err != nil {
+			return nil, false, fmt.Errorf("查询成局角色绑定失败: %w", err)
+		}
+		for rows.Next() {
+			var uid int64
+			var raw string
+			if err := rows.Scan(&uid, &raw); err != nil {
+				rows.Close()
+				return nil, false, fmt.Errorf("解析成局角色绑定失败: %w", err)
+			}
+			if raw == "" {
+				continue
+			}
+			compact, ok := normalizeCompactUUID(raw)
+			if !ok {
+				rows.Close()
+				return nil, false, fmt.Errorf("成局成员 (uid: %d) 的绑定角色无效", uid)
+			}
+			boundProfiles[compact] = uid
+			profileBound = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, false, fmt.Errorf("遍历成局角色绑定失败: %w", err)
+		}
+		rows.Close()
+	}
+
 	// 0. 事务内解析当前赛季（契约 1.12.0 手动更季）：整局结算用同一
 	// 赛季快照，更季与结算的先后顺序由事务隔离自然定序。
 	season, err := CurrentSeason(ctx, tx)
@@ -505,20 +539,38 @@ func (s *matchService) Report(ctx context.Context, reporterUID int64, in TeamRep
 	// 1. 解析全部参与者身份并读取评分信息（uid 只来自 HRPAuth 解析结果，
 	// 缺行时在事务内懒建行）。
 	allParticipants := make(map[string]*userRatingInfo) // key: UUID
+	seenProfiles := make(map[string]bool)
 	for _, team := range teams {
 		for _, m := range team.Members {
-			uid, err := s.resolveUID(ctx, m.UUID)
-			if err != nil {
-				switch {
-				case errors.Is(err, auth.ErrUserNotFound):
-					return nil, false, apperr.New(apperr.CodeMCAUserNotFound,
-						fmt.Sprintf("参与者 (uuid: %s) 在 Armorial 中不存在", m.UUID))
-				case errors.Is(err, auth.ErrServiceAuth):
-					return nil, false, apperr.New(apperr.CodeOAuthHRPAuthDown,
-						"Armorial 服务凭据不可用，无法解析参与者身份")
-				default:
-					return nil, false, apperr.New(apperr.CodeOAuthHRPAuthDown,
-						fmt.Sprintf("解析参与者 (uuid: %s) 身份失败", m.UUID))
+			var uid int64
+			if profileBound {
+				compact, ok := normalizeCompactUUID(m.UUID)
+				boundUID, bound := boundProfiles[compact]
+				if !ok || !bound {
+					return nil, false, apperr.New(apperr.CodeMCABedWarsProfileMismatch,
+						fmt.Sprintf("参与者 (uuid: %s) 不是该 BedWars 成局绑定的 Minecraft 角色", m.UUID))
+				}
+				if seenProfiles[compact] {
+					return nil, false, apperr.New(apperr.CodeMCAReportInconsistent,
+						fmt.Sprintf("参与者 uuid 重复: %s", m.UUID))
+				}
+				seenProfiles[compact] = true
+				uid = boundUID
+			} else {
+				var err error
+				uid, err = s.resolveUID(ctx, m.UUID)
+				if err != nil {
+					switch {
+					case errors.Is(err, auth.ErrUserNotFound):
+						return nil, false, apperr.New(apperr.CodeMCAUserNotFound,
+							fmt.Sprintf("参与者 (uuid: %s) 在 Armorial 中不存在", m.UUID))
+					case errors.Is(err, auth.ErrServiceAuth):
+						return nil, false, apperr.New(apperr.CodeOAuthHRPAuthDown,
+							"Armorial 服务凭据不可用，无法解析参与者身份")
+					default:
+						return nil, false, apperr.New(apperr.CodeOAuthHRPAuthDown,
+							fmt.Sprintf("解析参与者 (uuid: %s) 身份失败", m.UUID))
+					}
 				}
 			}
 			info, err := s.getUserRatingInfo(ctx, tx, uid)

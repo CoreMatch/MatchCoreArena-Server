@@ -28,24 +28,28 @@ const (
 	CodeInternal               Code = "internal_error"
 
 	// 本服务业务错误码
-	CodeMCAInvalidRequest      Code = "mca_invalid_request"
-	CodeMCAUserNotFound        Code = "mca_user_not_found"
-	CodeMCAUserNotProvisioned  Code = "mca_user_not_provisioned"
-	CodeMCAFriendNotFound      Code = "mca_friend_not_found"
-	CodeMCAFriendRequestExists Code = "mca_friend_request_exists"
-	CodeMCATeamNotFound        Code = "mca_team_not_found"
-	CodeMCATeamNameTaken       Code = "mca_team_name_taken"
-	CodeMCANotTeamLeader       Code = "mca_not_team_leader"
-	CodeMCAMatchNotFound       Code = "mca_match_not_found"
-	CodeMCAQueueAlreadyJoined  Code = "mca_queue_already_joined"
-	CodeMCAQueueNotJoined      Code = "mca_queue_not_joined"
-	CodeMCANotImplemented      Code = "mca_not_implemented"
-	CodeMCAReportInconsistent  Code = "mca_report_inconsistent"
-	CodeMCAGameIDConflict      Code = "mca_game_id_conflict"
-	CodeMCABedWarsRoomInactive Code = "mca_bedwars_room_inactive"
-	CodeMCAPartyAlreadyInParty Code = "mca_party_already_in_party"
-	CodeMCAPartyFull           Code = "mca_party_full"
-	CodeMCARankingNotFound     Code = "mca_ranking_not_found"
+	CodeMCAInvalidRequest            Code = "mca_invalid_request"
+	CodeMCAUserNotFound              Code = "mca_user_not_found"
+	CodeMCAUserNotProvisioned        Code = "mca_user_not_provisioned"
+	CodeMCAFriendNotFound            Code = "mca_friend_not_found"
+	CodeMCAFriendRequestExists       Code = "mca_friend_request_exists"
+	CodeMCATeamNotFound              Code = "mca_team_not_found"
+	CodeMCATeamNameTaken             Code = "mca_team_name_taken"
+	CodeMCANotTeamLeader             Code = "mca_not_team_leader"
+	CodeMCAMatchNotFound             Code = "mca_match_not_found"
+	CodeMCAQueueAlreadyJoined        Code = "mca_queue_already_joined"
+	CodeMCAQueueNotJoined            Code = "mca_queue_not_joined"
+	CodeMCANotImplemented            Code = "mca_not_implemented"
+	CodeMCAReportInconsistent        Code = "mca_report_inconsistent"
+	CodeMCAGameIDConflict            Code = "mca_game_id_conflict"
+	CodeMCABedWarsRoomInactive       Code = "mca_bedwars_room_inactive"
+	CodeMCABedWarsProfileRequired    Code = "mca_bedwars_profile_required"
+	CodeMCABedWarsProfileNotOwned    Code = "mca_bedwars_profile_not_owned"
+	CodeMCABedWarsProfileMismatch    Code = "mca_bedwars_profile_mismatch"
+	CodeMCABedWarsProfileUnavailable Code = "mca_bedwars_profile_unavailable"
+	CodeMCAPartyAlreadyInParty       Code = "mca_party_already_in_party"
+	CodeMCAPartyFull                 Code = "mca_party_full"
+	CodeMCARankingNotFound           Code = "mca_ranking_not_found"
 	// 组队同意机制（契约 1.11.0）：调用者必须在名单内；其余成员必须
 	// 已接受邀请（默认拒绝）；邀请状态机 pending→accepted/rejected，
 	// 过期惰性判定。
@@ -71,51 +75,55 @@ const (
 
 // codeHTTPMap 将错误码映射到建议 HTTP 状态码。
 var codeHTTPMap = map[Code]int{
-	CodeInvalidRequest:          http.StatusBadRequest,
-	CodeOAuthLoginRequired:      http.StatusUnauthorized,
-	CodeOAuthInsufficientScope:  http.StatusForbidden,
-	CodeOAuthInvalidGrant:       http.StatusUnauthorized,
-	CodeOAuthStateMismatch:      http.StatusBadRequest,
-	CodeOAuthTokenExpired:       http.StatusUnauthorized,
-	CodeOAuthRefreshFailed:      http.StatusUnauthorized,
-	CodeOAuthRevokeFailed:       http.StatusBadRequest,
-	CodeOAuthRateLimited:        http.StatusTooManyRequests,
-	CodeOAuthHRPAuthDown:        http.StatusBadGateway,
-	CodeInternal:                http.StatusInternalServerError,
-	CodeMCAInvalidRequest:       http.StatusBadRequest,
-	CodeMCAUserNotFound:         http.StatusNotFound,
-	CodeMCAUserNotProvisioned:   http.StatusConflict,
-	CodeMCAFriendNotFound:       http.StatusNotFound,
-	CodeMCAFriendRequestExists:  http.StatusConflict,
-	CodeMCATeamNotFound:         http.StatusNotFound,
-	CodeMCATeamNameTaken:        http.StatusConflict,
-	CodeMCANotTeamLeader:        http.StatusForbidden,
-	CodeMCAMatchNotFound:        http.StatusNotFound,
-	CodeMCAQueueAlreadyJoined:   http.StatusConflict,
-	CodeMCAQueueNotJoined:       http.StatusNotFound,
-	CodeMCANotImplemented:       http.StatusNotImplemented,
-	CodeMCAReportInconsistent:   http.StatusBadRequest,
-	CodeMCAGameIDConflict:       http.StatusConflict,
-	CodeMCABedWarsRoomInactive:  http.StatusConflict,
-	CodeMCAPartyAlreadyInParty:  http.StatusConflict,
-	CodeMCAPartyFull:            http.StatusConflict,
-	CodeMCARankingNotFound:      http.StatusNotFound,
-	CodeMCACallerNotInRoster:    http.StatusBadRequest,
-	CodeMCAConsentMissing:       http.StatusConflict,
-	CodeMCAInviteNotFound:       http.StatusNotFound,
-	CodeMCAInviteExists:         http.StatusConflict,
-	CodeMCAInviteExpired:        http.StatusConflict,
-	CodeMCAInviteResolved:       http.StatusConflict,
-	CodeMCANotInvitee:           http.StatusForbidden,
-	CodeMCASeasonExists:         http.StatusConflict,
-	CodeRWRequestInvalid:        http.StatusBadRequest,
-	CodeRWSelectionInvalid:      http.StatusConflict,
-	CodeRWAttemptUnknown:        http.StatusNotFound,
-	CodeRWAttemptExpired:        http.StatusGone,
-	CodeRWAttemptConflict:       http.StatusConflict,
-	CodeRWIdentityConflict:      http.StatusConflict,
-	CodeRWAuthRefused:           http.StatusForbidden,
-	CodeRWDependencyUnavailable: http.StatusServiceUnavailable,
+	CodeInvalidRequest:               http.StatusBadRequest,
+	CodeOAuthLoginRequired:           http.StatusUnauthorized,
+	CodeOAuthInsufficientScope:       http.StatusForbidden,
+	CodeOAuthInvalidGrant:            http.StatusUnauthorized,
+	CodeOAuthStateMismatch:           http.StatusBadRequest,
+	CodeOAuthTokenExpired:            http.StatusUnauthorized,
+	CodeOAuthRefreshFailed:           http.StatusUnauthorized,
+	CodeOAuthRevokeFailed:            http.StatusBadRequest,
+	CodeOAuthRateLimited:             http.StatusTooManyRequests,
+	CodeOAuthHRPAuthDown:             http.StatusBadGateway,
+	CodeInternal:                     http.StatusInternalServerError,
+	CodeMCAInvalidRequest:            http.StatusBadRequest,
+	CodeMCAUserNotFound:              http.StatusNotFound,
+	CodeMCAUserNotProvisioned:        http.StatusConflict,
+	CodeMCAFriendNotFound:            http.StatusNotFound,
+	CodeMCAFriendRequestExists:       http.StatusConflict,
+	CodeMCATeamNotFound:              http.StatusNotFound,
+	CodeMCATeamNameTaken:             http.StatusConflict,
+	CodeMCANotTeamLeader:             http.StatusForbidden,
+	CodeMCAMatchNotFound:             http.StatusNotFound,
+	CodeMCAQueueAlreadyJoined:        http.StatusConflict,
+	CodeMCAQueueNotJoined:            http.StatusNotFound,
+	CodeMCANotImplemented:            http.StatusNotImplemented,
+	CodeMCAReportInconsistent:        http.StatusBadRequest,
+	CodeMCAGameIDConflict:            http.StatusConflict,
+	CodeMCABedWarsRoomInactive:       http.StatusConflict,
+	CodeMCABedWarsProfileRequired:    http.StatusBadRequest,
+	CodeMCABedWarsProfileNotOwned:    http.StatusForbidden,
+	CodeMCABedWarsProfileMismatch:    http.StatusConflict,
+	CodeMCABedWarsProfileUnavailable: http.StatusConflict,
+	CodeMCAPartyAlreadyInParty:       http.StatusConflict,
+	CodeMCAPartyFull:                 http.StatusConflict,
+	CodeMCARankingNotFound:           http.StatusNotFound,
+	CodeMCACallerNotInRoster:         http.StatusBadRequest,
+	CodeMCAConsentMissing:            http.StatusConflict,
+	CodeMCAInviteNotFound:            http.StatusNotFound,
+	CodeMCAInviteExists:              http.StatusConflict,
+	CodeMCAInviteExpired:             http.StatusConflict,
+	CodeMCAInviteResolved:            http.StatusConflict,
+	CodeMCANotInvitee:                http.StatusForbidden,
+	CodeMCASeasonExists:              http.StatusConflict,
+	CodeRWRequestInvalid:             http.StatusBadRequest,
+	CodeRWSelectionInvalid:           http.StatusConflict,
+	CodeRWAttemptUnknown:             http.StatusNotFound,
+	CodeRWAttemptExpired:             http.StatusGone,
+	CodeRWAttemptConflict:            http.StatusConflict,
+	CodeRWIdentityConflict:           http.StatusConflict,
+	CodeRWAuthRefused:                http.StatusForbidden,
+	CodeRWDependencyUnavailable:      http.StatusServiceUnavailable,
 }
 
 // StatusFromCode 根据错误码返回建议 HTTP 状态码，未注册的码返回 500。

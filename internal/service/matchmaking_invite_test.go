@@ -17,7 +17,7 @@ import (
 
 // inviteRowColumns scanInvite 的列序。
 var inviteRowColumns = []string{"id", "inviter_uid", "invitee_uid", "match_type",
-	"status", "created_at", "expires_at", "resolved_at", "consumed_at"}
+	"status", "created_at", "expires_at", "resolved_at", "consumed_at", "profile_uuid"}
 
 func TestInviteCreate(t *testing.T) {
 	t.Run("invite creates pending rows", func(t *testing.T) {
@@ -38,7 +38,7 @@ func TestInviteCreate(t *testing.T) {
 		mock.ExpectQuery(`SELECT id, inviter_uid, invitee_uid, match_type, status`).
 			WithArgs(int64(42)).
 			WillReturnRows(sqlmock.NewRows(inviteRowColumns).
-				AddRow(42, 7, 8, "2v2", "pending", "2026-11-12 10:00:00", "2099-01-01 00:00:00", nil, nil))
+				AddRow(42, 7, 8, "2v2", "pending", "2026-11-12 10:00:00", "2099-01-01 00:00:00", nil, nil, nil))
 
 		// PartyInviteTTLSeconds 未配置 → 校验缺省 300；此处直接以 0 传入，
 		// 服务层按配置原值透传（缺省由 config 校验层补齐）。
@@ -125,14 +125,14 @@ func TestInviteAcceptReject(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"inviter_uid", "invitee_uid", "match_type", "status", "expires_at"}).
 				AddRow(7, 8, "2v2", "pending", "2099-01-01 00:00:00"))
 		mock.ExpectExec(`UPDATE matchmaking_party_invites SET status`).
-			WithArgs(service.InviteStatusAccepted, int64(42)).
+			WithArgs(service.InviteStatusAccepted, nil, int64(42)).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectQuery(`SELECT id, inviter_uid, invitee_uid, match_type, status`).
 			WithArgs(int64(42)).
 			WillReturnRows(sqlmock.NewRows(inviteRowColumns).
-				AddRow(42, 7, 8, "2v2", "accepted", "2026-11-12 10:00:00", "2099-01-01 00:00:00", "2026-11-12 10:01:00", nil))
+				AddRow(42, 7, 8, "2v2", "accepted", "2026-11-12 10:00:00", "2099-01-01 00:00:00", "2026-11-12 10:01:00", nil, nil))
 
-		inv, err := svc.AcceptInvite(t.Context(), 8, 42)
+		inv, err := svc.AcceptInvite(t.Context(), 8, 42, "")
 		if err != nil {
 			t.Fatalf("AcceptInvite: %v", err)
 		}
@@ -157,12 +157,12 @@ func TestInviteAcceptReject(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"inviter_uid", "invitee_uid", "match_type", "status", "expires_at"}).
 				AddRow(7, 8, "2v2", "pending", "2099-01-01 00:00:00"))
 		mock.ExpectExec(`UPDATE matchmaking_party_invites SET status`).
-			WithArgs(service.InviteStatusRejected, int64(42)).
+			WithArgs(service.InviteStatusRejected, nil, int64(42)).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectQuery(`SELECT id, inviter_uid, invitee_uid, match_type, status`).
 			WithArgs(int64(42)).
 			WillReturnRows(sqlmock.NewRows(inviteRowColumns).
-				AddRow(42, 7, 8, "2v2", "rejected", "2026-11-12 10:00:00", "2099-01-01 00:00:00", "2026-11-12 10:01:00", nil))
+				AddRow(42, 7, 8, "2v2", "rejected", "2026-11-12 10:00:00", "2099-01-01 00:00:00", "2026-11-12 10:01:00", nil, nil))
 
 		inv, err := svc.RejectInvite(t.Context(), 8, 42)
 		if err != nil {
@@ -190,7 +190,7 @@ func TestInviteAcceptReject(t *testing.T) {
 				AddRow(7, 8, "2v2", "pending", "2099-01-01 00:00:00"))
 
 		// uid 9 既非邀请人 7 也非受邀人 8。
-		_, err = svc.AcceptInvite(t.Context(), 9, 42)
+		_, err = svc.AcceptInvite(t.Context(), 9, 42, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCANotInvitee {
 			t.Fatalf("err = %v, want mca_not_invitee", err)
@@ -213,7 +213,7 @@ func TestInviteAcceptReject(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"inviter_uid", "invitee_uid", "match_type", "status", "expires_at"}).
 				AddRow(7, 8, "2v2", "accepted", "2099-01-01 00:00:00"))
 
-		_, err = svc.AcceptInvite(t.Context(), 8, 42)
+		_, err = svc.AcceptInvite(t.Context(), 8, 42, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAInviteResolved {
 			t.Fatalf("err = %v, want mca_invite_resolved", err)
@@ -234,7 +234,7 @@ func TestInviteAcceptReject(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"inviter_uid", "invitee_uid", "match_type", "status", "expires_at"}).
 				AddRow(7, 8, "2v2", "pending", "2020-01-01 00:00:00"))
 
-		_, err = svc.AcceptInvite(t.Context(), 8, 42)
+		_, err = svc.AcceptInvite(t.Context(), 8, 42, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAInviteExpired {
 			t.Fatalf("err = %v, want mca_invite_expired", err)
@@ -280,9 +280,9 @@ func TestMyInvitesLazyExpiry(t *testing.T) {
 	mock.ExpectQuery(`SELECT id, inviter_uid, invitee_uid, match_type, status`).
 		WithArgs(int64(8), int64(8)).
 		WillReturnRows(sqlmock.NewRows(inviteRowColumns).
-			AddRow(43, 7, 8, "2v2", "pending", "2026-11-12 10:00:00", "2099-01-01 00:00:00", nil, nil).
-			AddRow(42, 7, 8, "2v2", "pending", "2026-11-12 09:00:00", "2020-01-01 00:00:00", nil, nil).
-			AddRow(41, 8, 9, "1v1", "accepted", "2026-11-12 08:00:00", "2099-01-01 00:00:00", "2026-11-12 08:01:00", nil))
+			AddRow(43, 7, 8, "2v2", "pending", "2026-11-12 10:00:00", "2099-01-01 00:00:00", nil, nil, nil).
+			AddRow(42, 7, 8, "2v2", "pending", "2026-11-12 09:00:00", "2020-01-01 00:00:00", nil, nil, nil).
+			AddRow(41, 8, 9, "1v1", "accepted", "2026-11-12 08:00:00", "2099-01-01 00:00:00", "2026-11-12 08:01:00", nil, nil))
 
 	invites, err := svc.MyInvites(t.Context(), 8)
 	if err != nil {

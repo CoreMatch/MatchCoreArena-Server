@@ -48,13 +48,13 @@ func TestMatchmakingJoinLeaveStatus(t *testing.T) {
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(1500))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(7), "1v1", 1500, nil).
+			WithArgs(int64(7), "1v1", 1500, nil, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectQuery(`SELECT enqueued_at FROM matchmaking_queue WHERE user_uid = \?`).
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"enqueued_at"}).AddRow("2026-11-06 10:00:00"))
 
-		entries, err := svc.Join(t.Context(), 7, "1v1", nil)
+		entries, err := svc.Join(t.Context(), 7, "1v1", nil, "")
 		if err != nil {
 			t.Fatalf("Join: %v", err)
 		}
@@ -90,13 +90,13 @@ func TestMatchmakingJoinLeaveStatus(t *testing.T) {
 			WithArgs(int64(9)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(0))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(9), "1v1", 0, nil).
+			WithArgs(int64(9), "1v1", 0, nil, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectQuery(`SELECT enqueued_at FROM matchmaking_queue WHERE user_uid = \?`).
 			WithArgs(int64(9)).
 			WillReturnRows(sqlmock.NewRows([]string{"enqueued_at"}).AddRow("2026-11-06 10:00:00"))
 
-		if _, err := svc.Join(t.Context(), 9, "1v1", nil); err != nil {
+		if _, err := svc.Join(t.Context(), 9, "1v1", nil, ""); err != nil {
 			t.Fatalf("Join: %v", err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -116,7 +116,7 @@ func TestMatchmakingJoinLeaveStatus(t *testing.T) {
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"party_id"}).AddRow(5))
 
-		_, err = svc.Join(t.Context(), 7, "1v1", nil)
+		_, err = svc.Join(t.Context(), 7, "1v1", nil, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAPartyAlreadyInParty {
 			t.Fatalf("err = %v, want mca_party_already_in_party", err)
@@ -138,10 +138,10 @@ func TestMatchmakingJoinLeaveStatus(t *testing.T) {
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(1500))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(7), "1v1", 1500, nil).
+			WithArgs(int64(7), "1v1", 1500, nil, nil).
 			WillReturnError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry"})
 
-		_, err = svc.Join(t.Context(), 7, "1v1", nil)
+		_, err = svc.Join(t.Context(), 7, "1v1", nil, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAQueueAlreadyJoined {
 			t.Fatalf("err = %v, want mca_queue_already_joined", err)
@@ -159,7 +159,7 @@ func TestMatchmakingJoinLeaveStatus(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), nil, nil)
 
-		_, err = svc.Join(t.Context(), 7, "4v4", nil)
+		_, err = svc.Join(t.Context(), 7, "4v4", nil, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAInvalidRequest {
 			t.Fatalf("err = %v, want mca_invalid_request", err)
@@ -176,7 +176,7 @@ func TestMatchmakingJoinLeaveStatus(t *testing.T) {
 		cfg.Enabled = false
 		svc := service.NewMatchmakingService(db, cfg, nil, nil)
 
-		_, err = svc.Join(t.Context(), 7, "1v1", nil)
+		_, err = svc.Join(t.Context(), 7, "1v1", nil, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAInvalidRequest {
 			t.Fatalf("err = %v, want mca_invalid_request", err)
@@ -238,9 +238,9 @@ func TestPartyJoin(t *testing.T) {
 	// partyJoinFlow 登记整队入队的完整 SQL 期望（2v2，调用者 7 携成员 8，
 	// 成员 8 已接受邀请 42；入队事务内消费该同意）。
 	partyJoinFlow := func(mock sqlmock.Sqlmock) {
-		mock.ExpectQuery(`SELECT id FROM matchmaking_party_invites`).
+		mock.ExpectQuery(`SELECT id, profile_uuid FROM matchmaking_party_invites`).
 			WithArgs(int64(7), int64(8), "2v2", service.InviteStatusAccepted).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "profile_uuid"}).AddRow(42, nil))
 		mock.ExpectQuery(`SELECT party_id FROM matchmaking_party_members WHERE user_uid = \?`).
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"party_id"}))
@@ -258,7 +258,7 @@ func TestPartyJoin(t *testing.T) {
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(1500))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(7), "2v2", 1500, int64(5)).
+			WithArgs(int64(7), "2v2", 1500, int64(5), nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectExec(`INSERT INTO matchmaking_party_members \(party_id, user_uid\) VALUES \(\?, \?\)`).
 			WithArgs(int64(5), int64(8)).
@@ -267,7 +267,7 @@ func TestPartyJoin(t *testing.T) {
 			WithArgs(int64(8)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(1600))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(8), "2v2", 1600, int64(5)).
+			WithArgs(int64(8), "2v2", 1600, int64(5), nil).
 			WillReturnResult(sqlmock.NewResult(2, 1))
 		mock.ExpectExec(`UPDATE matchmaking_party_invites SET consumed_at`).
 			WithArgs(int64(42)).
@@ -285,7 +285,7 @@ func TestPartyJoin(t *testing.T) {
 
 		partyJoinFlow(mock)
 
-		entries, err := svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"})
+		entries, err := svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"}, "")
 		if err != nil {
 			t.Fatalf("Join: %v", err)
 		}
@@ -313,7 +313,7 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-unknown"})
+		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-unknown"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAUserNotFound {
 			t.Fatalf("err = %v, want mca_user_not_found", err)
@@ -331,7 +331,7 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1"})
+		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAInvalidRequest {
 			t.Fatalf("err = %v, want mca_invalid_request", err)
@@ -346,7 +346,7 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-2", "uuid-3"})
+		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-2", "uuid-3"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAPartyFull {
 			t.Fatalf("err = %v, want mca_party_full", err)
@@ -361,7 +361,7 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-1"})
+		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-1"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAInvalidRequest {
 			t.Fatalf("err = %v, want mca_invalid_request", err)
@@ -379,7 +379,7 @@ func TestPartyJoin(t *testing.T) {
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
 		// 调用者 uid=1 不在解析出的 {7,8} 内。
-		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-2"})
+		_, err = svc.Join(t.Context(), 1, "2v2", []string{"uuid-1", "uuid-2"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCACallerNotInRoster {
 			t.Fatalf("err = %v, want mca_caller_not_in_roster", err)
@@ -397,11 +397,11 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		mock.ExpectQuery(`SELECT id FROM matchmaking_party_invites`).
+		mock.ExpectQuery(`SELECT id, profile_uuid FROM matchmaking_party_invites`).
 			WithArgs(int64(7), int64(8), "2v2", service.InviteStatusAccepted).
-			WillReturnRows(sqlmock.NewRows([]string{"id"})) // 无已接受邀请
+			WillReturnRows(sqlmock.NewRows([]string{"id", "profile_uuid"})) // 无已接受邀请
 
-		_, err = svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"})
+		_, err = svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAConsentMissing {
 			t.Fatalf("err = %v, want mca_consent_missing", err)
@@ -422,14 +422,14 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		mock.ExpectQuery(`SELECT id FROM matchmaking_party_invites`).
+		mock.ExpectQuery(`SELECT id, profile_uuid FROM matchmaking_party_invites`).
 			WithArgs(int64(7), int64(8), "2v2", service.InviteStatusAccepted).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "profile_uuid"}).AddRow(42, nil))
 		mock.ExpectQuery(`SELECT party_id FROM matchmaking_party_members WHERE user_uid = \?`).
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"party_id"}).AddRow(3))
 
-		_, err = svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"})
+		_, err = svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAPartyAlreadyInParty {
 			t.Fatalf("err = %v, want mca_party_already_in_party", err)
@@ -444,9 +444,9 @@ func TestPartyJoin(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		svc := service.NewMatchmakingService(db, testMatchmakingConfig(), newReportFakeHRPAuth(t), nil)
 
-		mock.ExpectQuery(`SELECT id FROM matchmaking_party_invites`).
+		mock.ExpectQuery(`SELECT id, profile_uuid FROM matchmaking_party_invites`).
 			WithArgs(int64(7), int64(8), "2v2", service.InviteStatusAccepted).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "profile_uuid"}).AddRow(42, nil))
 		mock.ExpectQuery(`SELECT party_id FROM matchmaking_party_members WHERE user_uid = \?`).
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"party_id"}))
@@ -464,7 +464,7 @@ func TestPartyJoin(t *testing.T) {
 			WithArgs(int64(7)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(1500))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(7), "2v2", 1500, int64(5)).
+			WithArgs(int64(7), "2v2", 1500, int64(5), nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectExec(`INSERT INTO matchmaking_party_members`).
 			WithArgs(int64(5), int64(8)).
@@ -473,11 +473,11 @@ func TestPartyJoin(t *testing.T) {
 			WithArgs(int64(8)).
 			WillReturnRows(sqlmock.NewRows([]string{"rank_score"}).AddRow(1600))
 		mock.ExpectExec(`INSERT INTO matchmaking_queue`).
-			WithArgs(int64(8), "2v2", 1600, int64(5)).
+			WithArgs(int64(8), "2v2", 1600, int64(5), nil).
 			WillReturnError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry"})
 		mock.ExpectRollback()
 
-		_, err = svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"})
+		_, err = svc.Join(t.Context(), 7, "2v2", []string{"uuid-1", "uuid-2"}, "")
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Code != apperr.CodeMCAQueueAlreadyJoined {
 			t.Fatalf("err = %v, want mca_queue_already_joined", err)
@@ -523,7 +523,7 @@ func TestStatusQueueStats(t *testing.T) {
 }
 
 // engineConfig1v1 / engineConfig2v2 引擎测试用单模式配置
-//（Tick 遍历全部模式，单模式便于登记 SQL 期望）。
+// （Tick 遍历全部模式，单模式便于登记 SQL 期望）。
 func engineConfig1v1() config.MatchmakingConfig {
 	cfg := testMatchmakingConfig()
 	cfg.Modes = []config.MatchMode{{MatchType: "1v1", TeamSizes: []int{1, 1}}}
@@ -565,10 +565,10 @@ func TestMatchmakingEngineTick(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(99, 1))
 	// 贪心装箱：等待相同取评分更高者先装 → 1600→A，1500→B。
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(8), "A", 1600, nil).
+		WithArgs(int64(99), int64(8), "A", 1600, nil, int64(12)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(7), "B", 1500, nil).
+		WithArgs(int64(99), int64(7), "B", 1500, nil, int64(11)).
 		WillReturnResult(sqlmock.NewResult(2, 1))
 	mock.ExpectExec(`DELETE FROM matchmaking_queue WHERE id IN \(\?,\?\)`).
 		WithArgs(int64(12), int64(11)).
@@ -588,7 +588,7 @@ func TestMatchmakingEngineTick(t *testing.T) {
 }
 
 // TestMatchmakingEngineTickParty 覆盖组队成局：2v2 模式中一队两人
-//（party 5）与两名单人凑成一局；队伍整队装入同一 team，成局后
+// （party 5）与两名单人凑成一局；队伍整队装入同一 team，成局后
 // 清理已成交的 party。
 func TestMatchmakingEngineTickParty(t *testing.T) {
 	db, mock, err := sqlmock.New()
@@ -615,16 +615,16 @@ func TestMatchmakingEngineTickParty(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(99, 1))
 	// party 5 整队装入 team A；两名单人装入 team B。
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(11), "A", 1000, int64(5)).
+		WithArgs(int64(99), int64(11), "A", 1000, int64(5), int64(21)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(12), "A", 1100, int64(5)).
+		WithArgs(int64(99), int64(12), "A", 1100, int64(5), int64(22)).
 		WillReturnResult(sqlmock.NewResult(2, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(13), "B", 1050, nil).
+		WithArgs(int64(99), int64(13), "B", 1050, nil, int64(23)).
 		WillReturnResult(sqlmock.NewResult(3, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(14), "B", 1050, nil).
+		WithArgs(int64(99), int64(14), "B", 1050, nil, int64(24)).
 		WillReturnResult(sqlmock.NewResult(4, 1))
 	mock.ExpectExec(`DELETE FROM matchmaking_queue WHERE id IN \(\?,\?,\?,\?\)`).
 		WithArgs(int64(21), int64(22), int64(23), int64(24)).

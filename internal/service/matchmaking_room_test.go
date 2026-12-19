@@ -11,7 +11,7 @@ import (
 )
 
 // roomInventoryConfig 在给定模式配置上叠加房间层：一个子服 sub-1
-//（10.0.0.1:25501）带两间房（room-small 容量 2、room-big 容量 4），
+// （10.0.0.1:25501）带两间房（room-small 容量 2、room-big 容量 4），
 // 预占 TTL 900s。
 func roomInventoryConfig(base config.MatchmakingConfig) config.MatchmakingConfig {
 	base.AssignmentTTLSeconds = 1800
@@ -57,10 +57,10 @@ func TestEngineTickReservesRoomOnFormation(t *testing.T) {
 		WithArgs("1v1").
 		WillReturnResult(sqlmock.NewResult(99, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(8), "A", 1600, nil).
+		WithArgs(int64(99), int64(8), "A", 1600, nil, int64(12)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(7), "B", 1500, nil).
+		WithArgs(int64(99), int64(7), "B", 1500, nil, int64(11)).
 		WillReturnResult(sqlmock.NewResult(2, 1))
 	mock.ExpectExec(`DELETE FROM matchmaking_queue WHERE id IN \(\?,\?\)`).
 		WithArgs(int64(12), int64(11)).
@@ -109,10 +109,10 @@ func TestEngineTickRoomTakenTriesNext(t *testing.T) {
 		WithArgs("1v1").
 		WillReturnResult(sqlmock.NewResult(99, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(8), "A", 1600, nil).
+		WithArgs(int64(99), int64(8), "A", 1600, nil, int64(12)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(7), "B", 1500, nil).
+		WithArgs(int64(99), int64(7), "B", 1500, nil, int64(11)).
 		WillReturnResult(sqlmock.NewResult(2, 1))
 	mock.ExpectExec(`DELETE FROM matchmaking_queue WHERE id IN \(\?,\?\)`).
 		WithArgs(int64(12), int64(11)).
@@ -169,16 +169,16 @@ func TestEngineTickNoRoomRollsBackFormation(t *testing.T) {
 	// 装箱顺序：等待相同取评分更高者 → A 队 12(1100)+13(1050)，
 	// B 队 14(1050)+11(1000)。
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(12), "A", 1100, nil).
+		WithArgs(int64(99), int64(12), "A", 1100, nil, int64(22)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(13), "A", 1050, nil).
+		WithArgs(int64(99), int64(13), "A", 1050, nil, int64(23)).
 		WillReturnResult(sqlmock.NewResult(2, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(14), "B", 1050, nil).
+		WithArgs(int64(99), int64(14), "B", 1050, nil, int64(24)).
 		WillReturnResult(sqlmock.NewResult(3, 1))
 	mock.ExpectExec(`INSERT INTO matchmaking_group_members`).
-		WithArgs(int64(99), int64(11), "B", 1000, nil).
+		WithArgs(int64(99), int64(11), "B", 1000, nil, int64(21)).
 		WillReturnResult(sqlmock.NewResult(4, 1))
 	mock.ExpectExec(`DELETE FROM matchmaking_queue WHERE id IN \(\?,\?,\?,\?\)`).
 		WithArgs(int64(22), int64(23), int64(24), int64(21)).
@@ -225,7 +225,7 @@ func TestEngineTickCleansExpiredReservations(t *testing.T) {
 }
 
 // assignmentRoomFlow 登记"有效成局 + 房间层"的前三条查询期望
-//（最近成局、未结算、未过期），返回后由用例登记绑定查询。
+// （最近成局、未结算、未过期），返回后由用例登记绑定查询。
 func assignmentRoomFlow(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery(`SELECT g\.id, g\.match_type, g\.formed_at, gm\.team_id`).
 		WithArgs(int64(7)).

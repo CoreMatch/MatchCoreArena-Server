@@ -22,11 +22,12 @@ import (
 
 // QueueEntry 匹配队列条目。
 type QueueEntry struct {
-	UID        int64  `json:"uid"`
-	MatchType  string `json:"match_type"`
-	RankScore  int    `json:"rank_score"`
-	PartyID    int64  `json:"party_id,omitempty"`
-	EnqueuedAt string `json:"enqueued_at"`
+	UID         int64  `json:"uid"`
+	MatchType   string `json:"match_type"`
+	RankScore   int    `json:"rank_score"`
+	PartyID     int64  `json:"party_id,omitempty"`
+	EnqueuedAt  string `json:"enqueued_at"`
+	ProfileUUID string `json:"profile_uuid,omitempty"`
 }
 
 // GroupMember 成局成员。
@@ -92,11 +93,12 @@ type MatchAssignment struct {
 	TeamID    string `json:"team_id,omitempty"`
 	// Room 预占的房间标识：属于目标子服的命名空间（子服侧自己的
 	// arena/游戏名），按静态清单解析。
-	Room       string      `json:"room,omitempty"`
-	JoinTarget *JoinTarget `json:"join_target,omitempty"`
-	Server     string      `json:"server,omitempty"`
-	RoomState  string      `json:"room_state,omitempty"`
-	RosterSize int         `json:"roster_size,omitempty"`
+	Room        string      `json:"room,omitempty"`
+	JoinTarget  *JoinTarget `json:"join_target,omitempty"`
+	Server      string      `json:"server,omitempty"`
+	RoomState   string      `json:"room_state,omitempty"`
+	RosterSize  int         `json:"roster_size,omitempty"`
+	ProfileUUID string      `json:"profile_uuid,omitempty"`
 }
 
 // AssignmentReasonNoRoom 有效成局但无法提供房间（预占过期/清单变更）。
@@ -114,23 +116,25 @@ const (
 // PartyInvite 组队邀请（组队入队的同意凭证）。字段形态与契约
 // matchcorearena-business.yaml 1.11.0 的 PartyInvite schema 对齐。
 type PartyInvite struct {
-	ID         int64  `json:"id"`
-	InviterUID int64  `json:"inviter_uid"`
-	InviteeUID int64  `json:"invitee_uid"`
-	MatchType  string `json:"match_type"`
-	Status     string `json:"status"` // pending/accepted/rejected/expired（过期为读取时的有效态）
-	CreatedAt  string `json:"created_at"`
-	ExpiresAt  string `json:"expires_at"`
-	ResolvedAt string `json:"resolved_at,omitempty"` // 接受/拒绝时间
-	ConsumedAt string `json:"consumed_at,omitempty"` // 被组队入队消费的时间
+	ID          int64  `json:"id"`
+	InviterUID  int64  `json:"inviter_uid"`
+	InviteeUID  int64  `json:"invitee_uid"`
+	MatchType   string `json:"match_type"`
+	Status      string `json:"status"` // pending/accepted/rejected/expired（过期为读取时的有效态）
+	CreatedAt   string `json:"created_at"`
+	ExpiresAt   string `json:"expires_at"`
+	ResolvedAt  string `json:"resolved_at,omitempty"`  // 接受/拒绝时间
+	ConsumedAt  string `json:"consumed_at,omitempty"`  // 被组队入队消费的时间
+	ProfileUUID string `json:"profile_uuid,omitempty"` // accepted 时绑定的 Minecraft profile
 }
 
 // MatchmakingService 匹配业务接口。
 type MatchmakingService interface {
 	// Join 加入匹配队列。partyMembers 为成员 UUID 列表（与运维台字段
 	// 同名同义）：非空时解析为 uid、建立临时队伍并整队入队；为空时
-	// 单人入队（调用者不得已在队伍中）。
-	Join(ctx context.Context, uid int64, matchType string, partyMembers []string) ([]*QueueEntry, error)
+	// 单人入队（调用者不得已在队伍中）。profileUUID 为 SamuelClient
+	// 当前选中的 Minecraft profile；托管 BedWars 下必填并绑定到队列。
+	Join(ctx context.Context, uid int64, matchType string, partyMembers []string, profileUUID string) ([]*QueueEntry, error)
 	// Leave 离开匹配队列；以队伍入队时整队移出并清理临时队伍。
 	Leave(ctx context.Context, uid int64) error
 	// Status 查询用户排队状态与本人相关的近期成局记录。
@@ -139,6 +143,9 @@ type MatchmakingService interface {
 	// OPS 端点调用）：最近一次成局在"未被结算消费且未过
 	// assignment_ttl_seconds"时视为有效。
 	Assignment(ctx context.Context, uuid string) (*MatchAssignment, error)
+	// AssignmentForProfile 按 Minecraft profile UUID 查询 BedWars 分配：
+	// 经 Yggdrasil 解析归属后要求群组席位绑定的 profile 与其一致。
+	AssignmentForProfile(ctx context.Context, profileUUID string) (*MatchAssignment, error)
 	// QueueDepth 按模式统计队列深度（可观测性用）。
 	QueueDepth(ctx context.Context) (map[string]int64, error)
 	// Invite 向成员 UUID 列表发出组队邀请（契约 1.11.0 同意机制）：
@@ -148,8 +155,9 @@ type MatchmakingService interface {
 	// 过期的 pending 邀请以 expired 有效态返回。
 	MyInvites(ctx context.Context, uid int64) ([]*PartyInvite, error)
 	// AcceptInvite 被邀请人接受邀请（终态）；仅受邀人可操作，过期/
-	// 已终态的邀请分别以类型化错误拒绝。
-	AcceptInvite(ctx context.Context, uid int64, inviteID int64) (*PartyInvite, error)
+	// 已终态的邀请分别以类型化错误拒绝。托管 BedWars 下同时绑定
+	// profileUUID。
+	AcceptInvite(ctx context.Context, uid int64, inviteID int64, profileUUID string) (*PartyInvite, error)
 	// RejectInvite 被邀请人拒绝邀请（终态）；错误面与 AcceptInvite 相同。
 	RejectInvite(ctx context.Context, uid int64, inviteID int64) (*PartyInvite, error)
 }
@@ -185,7 +193,7 @@ func maxTeamSize(mode config.MatchMode) int {
 // 队伍入队（partyMembers 非空）：成员 UUID 解析为 uid 后建立临时队伍，
 // 全队作为一个单位写入队列；人数须在 [2, 模式单队上限] 内。
 // 返回本次入队的全部队列条目（队伍入队时为多条）。
-func (s *matchmakingService) Join(ctx context.Context, uid int64, matchType string, partyMembers []string) ([]*QueueEntry, error) {
+func (s *matchmakingService) Join(ctx context.Context, uid int64, matchType string, partyMembers []string, profileUUID string) ([]*QueueEntry, error) {
 	if !s.cfg.Enabled {
 		return nil, apperr.New(apperr.CodeMCAInvalidRequest, "匹配系统未启用")
 	}
@@ -196,7 +204,11 @@ func (s *matchmakingService) Join(ctx context.Context, uid int64, matchType stri
 	}
 
 	if len(partyMembers) > 0 {
-		return s.joinAsParty(ctx, uid, mode, partyMembers)
+		return s.joinAsParty(ctx, uid, mode, partyMembers, profileUUID)
+	}
+	boundProfile, err := s.requireProfileBinding(ctx, uid, profileUUID)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.rejectActiveRoom(ctx, uid); err != nil {
 		return nil, err
@@ -212,7 +224,7 @@ func (s *matchmakingService) Join(ctx context.Context, uid int64, matchType stri
 	if err != nil {
 		return nil, err
 	}
-	entry, err := s.insertQueueEntry(ctx, uid, mode.MatchType, score, nil)
+	entry, err := s.insertQueueEntry(ctx, uid, mode.MatchType, score, nil, boundProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +235,7 @@ func (s *matchmakingService) Join(ctx context.Context, uid int64, matchType stri
 // joinAsParty 以队伍为单位整体入队（事务）：解析成员 UUID、校验同意
 // （契约 1.11.0）、建立临时队伍、全队写入队列、消费用掉的邀请同意。
 // 临时队伍在成局或整队离队时清理。
-func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, mode config.MatchMode, members []string) ([]*QueueEntry, error) {
+func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, mode config.MatchMode, members []string, callerProfileRaw string) ([]*QueueEntry, error) {
 	if len(members) < 2 {
 		return nil, apperr.New(apperr.CodeMCAInvalidRequest, "party_members 至少需要 2 名成员")
 	}
@@ -280,25 +292,44 @@ func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, m
 		return nil, apperr.New(apperr.CodeMCACallerNotInRoster,
 			"party_members 必须包含调用者本人的 UUID")
 	}
+	callerProfile, err := s.requireProfileBinding(ctx, callerUID, callerProfileRaw)
+	if err != nil {
+		return nil, err
+	}
+	boundProfiles := make(map[int64]string, len(uids))
+	boundProfiles[callerUID] = callerProfile
+
 	consumeIDs := make([]int64, 0, len(uids)-1)
 	for _, memberUID := range uids {
 		if memberUID == callerUID {
 			continue
 		}
 		var inviteID int64
+		var storedProfile sql.NullString
 		err := s.db.QueryRowContext(ctx,
-			`SELECT id FROM matchmaking_party_invites
+			`SELECT id, profile_uuid FROM matchmaking_party_invites
 			 WHERE inviter_uid = ? AND invitee_uid = ? AND match_type = ?
 			   AND status = ? AND consumed_at IS NULL AND expires_at > NOW()
 			 ORDER BY resolved_at DESC LIMIT 1`,
 			callerUID, memberUID, mode.MatchType, InviteStatusAccepted,
-		).Scan(&inviteID)
+		).Scan(&inviteID, &storedProfile)
 		if err == sql.ErrNoRows {
 			return nil, apperr.New(apperr.CodeMCAConsentMissing,
 				fmt.Sprintf("成员 (uid: %d) 未接受组队邀请——须先经 /api/matchmaking/invites 邀请并由本人接受", memberUID))
 		}
 		if err != nil {
 			return nil, fmt.Errorf("查询组队同意失败 (uid: %d): %w", memberUID, err)
+		}
+		if s.cfg.BedWars != nil {
+			if !storedProfile.Valid || storedProfile.String == "" {
+				return nil, apperr.New(apperr.CodeMCAConsentMissing,
+					fmt.Sprintf("成员 (uid: %d) 的邀请尚未绑定 Minecraft 角色，请重新邀请并由本人接受", memberUID))
+			}
+			bound, err := s.requireProfileBinding(ctx, memberUID, storedProfile.String)
+			if err != nil {
+				return nil, err
+			}
+			boundProfiles[memberUID] = bound
 		}
 		consumeIDs = append(consumeIDs, inviteID)
 	}
@@ -345,9 +376,13 @@ func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, m
 		if err != nil {
 			return nil, err
 		}
+		var profileArg any
+		if boundProfiles[memberUID] != "" {
+			profileArg = boundProfiles[memberUID]
+		}
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO matchmaking_queue (user_uid, match_type, rank_score, party_id) VALUES (?, ?, ?, ?)",
-			memberUID, mode.MatchType, score, partyID,
+			"INSERT INTO matchmaking_queue (user_uid, match_type, rank_score, party_id, profile_uuid) VALUES (?, ?, ?, ?, ?)",
+			memberUID, mode.MatchType, score, partyID, profileArg,
 		); err != nil {
 			var me *gomysql.MySQLError
 			if errors.As(err, &me) && me.Number == 1062 {
@@ -355,7 +390,7 @@ func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, m
 			}
 			return nil, fmt.Errorf("加入匹配队列失败: %w", err)
 		}
-		entries = append(entries, &QueueEntry{UID: memberUID, MatchType: mode.MatchType, RankScore: score, PartyID: partyID})
+		entries = append(entries, &QueueEntry{UID: memberUID, MatchType: mode.MatchType, RankScore: score, PartyID: partyID, ProfileUUID: boundProfiles[memberUID]})
 	}
 
 	// 消费本次入队用到的邀请同意（同事务：入队失败则不消费）。
@@ -378,7 +413,7 @@ func (s *matchmakingService) joinAsParty(ctx context.Context, callerUID int64, m
 
 // inviteColumns 邀请查询的统一列序（scan 与之一致）。
 const inviteColumns = `id, inviter_uid, invitee_uid, match_type, status,
-	created_at, expires_at, resolved_at, consumed_at`
+	created_at, expires_at, resolved_at, consumed_at, profile_uuid`
 
 // scanInvite 扫描一行邀请；过期惰性判定——pending 且已过 expires_at
 // 的以 expired 有效态返回（不落库、无后台清扫）。
@@ -386,13 +421,14 @@ func scanInvite(scanner interface {
 	Scan(dest ...any) error
 }, now time.Time) (*PartyInvite, error) {
 	var inv PartyInvite
-	var resolvedAt, consumedAt sql.NullString
+	var resolvedAt, consumedAt, profileUUID sql.NullString
 	if err := scanner.Scan(&inv.ID, &inv.InviterUID, &inv.InviteeUID, &inv.MatchType,
-		&inv.Status, &inv.CreatedAt, &inv.ExpiresAt, &resolvedAt, &consumedAt); err != nil {
+		&inv.Status, &inv.CreatedAt, &inv.ExpiresAt, &resolvedAt, &consumedAt, &profileUUID); err != nil {
 		return nil, err
 	}
 	inv.ResolvedAt = resolvedAt.String
 	inv.ConsumedAt = consumedAt.String
+	inv.ProfileUUID = profileUUID.String
 	if inv.Status == InviteStatusPending {
 		if expiresAt, perr := parseDBTime(inv.ExpiresAt); perr == nil && !expiresAt.After(now) {
 			inv.Status = InviteStatusExpired
@@ -528,19 +564,19 @@ func (s *matchmakingService) MyInvites(ctx context.Context, uid int64) ([]*Party
 	return invites, nil
 }
 
-// AcceptInvite 接受邀请（终态）。
-func (s *matchmakingService) AcceptInvite(ctx context.Context, uid int64, inviteID int64) (*PartyInvite, error) {
-	return s.resolveInviteTransition(ctx, uid, inviteID, InviteStatusAccepted)
+// AcceptInvite 接受邀请（终态），托管 BedWars 下同时绑定 Minecraft profile。
+func (s *matchmakingService) AcceptInvite(ctx context.Context, uid int64, inviteID int64, profileUUID string) (*PartyInvite, error) {
+	return s.resolveInviteTransition(ctx, uid, inviteID, InviteStatusAccepted, profileUUID)
 }
 
 // RejectInvite 拒绝邀请（终态）。
 func (s *matchmakingService) RejectInvite(ctx context.Context, uid int64, inviteID int64) (*PartyInvite, error) {
-	return s.resolveInviteTransition(ctx, uid, inviteID, InviteStatusRejected)
+	return s.resolveInviteTransition(ctx, uid, inviteID, InviteStatusRejected, "")
 }
 
 // resolveInviteTransition 执行邀请的接受/拒绝状态迁移：
 // 不存在 → 404；非受邀人 → 403；已终态 → 409 resolved；已过期 → 409 expired。
-func (s *matchmakingService) resolveInviteTransition(ctx context.Context, uid int64, inviteID int64, target string) (*PartyInvite, error) {
+func (s *matchmakingService) resolveInviteTransition(ctx context.Context, uid int64, inviteID int64, target, profileUUID string) (*PartyInvite, error) {
 	var inviteeUID int64
 	var status, expiresAt string
 	err := s.db.QueryRowContext(ctx,
@@ -566,9 +602,19 @@ func (s *matchmakingService) resolveInviteTransition(ctx context.Context, uid in
 		return nil, apperr.New(apperr.CodeMCAInviteExpired,
 			fmt.Sprintf("邀请 (id: %d) 已过期，请邀请人重新发起", inviteID))
 	}
+	var boundProfile any
+	if target == InviteStatusAccepted {
+		profile, err := s.requireProfileBinding(ctx, uid, profileUUID)
+		if err != nil {
+			return nil, err
+		}
+		if profile != "" {
+			boundProfile = profile
+		}
+	}
 	if _, err := s.db.ExecContext(ctx,
-		"UPDATE matchmaking_party_invites SET status = ?, resolved_at = NOW() WHERE id = ?",
-		target, inviteID,
+		"UPDATE matchmaking_party_invites SET status = ?, resolved_at = NOW(), profile_uuid = ? WHERE id = ?",
+		target, boundProfile, inviteID,
 	); err != nil {
 		return nil, fmt.Errorf("更新组队邀请失败 (id: %d): %w", inviteID, err)
 	}
@@ -578,14 +624,18 @@ func (s *matchmakingService) resolveInviteTransition(ctx context.Context, uid in
 }
 
 // insertQueueEntry 写入单条队列记录并回读 enqueued_at。
-func (s *matchmakingService) insertQueueEntry(ctx context.Context, uid int64, matchType string, score int, partyID *int64) (*QueueEntry, error) {
+func (s *matchmakingService) insertQueueEntry(ctx context.Context, uid int64, matchType string, score int, partyID *int64, profileUUID string) (*QueueEntry, error) {
 	var partyArg any
 	if partyID != nil {
 		partyArg = *partyID
 	}
+	var profileArg any
+	if profileUUID != "" {
+		profileArg = profileUUID
+	}
 	if _, err := s.db.ExecContext(ctx,
-		"INSERT INTO matchmaking_queue (user_uid, match_type, rank_score, party_id) VALUES (?, ?, ?, ?)",
-		uid, matchType, score, partyArg,
+		"INSERT INTO matchmaking_queue (user_uid, match_type, rank_score, party_id, profile_uuid) VALUES (?, ?, ?, ?, ?)",
+		uid, matchType, score, partyArg, profileArg,
 	); err != nil {
 		var me *gomysql.MySQLError
 		if errors.As(err, &me) && me.Number == 1062 {
@@ -593,7 +643,7 @@ func (s *matchmakingService) insertQueueEntry(ctx context.Context, uid int64, ma
 		}
 		return nil, fmt.Errorf("加入匹配队列失败: %w", err)
 	}
-	entry := &QueueEntry{UID: uid, MatchType: matchType, RankScore: score}
+	entry := &QueueEntry{UID: uid, MatchType: matchType, RankScore: score, ProfileUUID: profileUUID}
 	if partyID != nil {
 		entry.PartyID = *partyID
 	}
@@ -924,15 +974,49 @@ func (s *matchmakingService) Assignment(ctx context.Context, uuid string) (*Matc
 				fmt.Sprintf("解析玩家 (uuid: %s) 身份失败", uuid))
 		}
 	}
+	return s.assignmentForUID(ctx, uid, "")
+}
 
-	var groupID int64
+// AssignmentForProfile 按 Minecraft profile UUID 查询 BedWars 分配。
+// Yggdrasil 的 profile-owner 查询不缓存；解析出 Core 账号后，还要求
+// 当前 BedWars 房间席位绑定的 profile 与查询值完全一致，避免同一账号
+// 的另一角色被代理误路由进正在进行的对局。
+func (s *matchmakingService) AssignmentForProfile(ctx context.Context, profileUUID string) (*MatchAssignment, error) {
+	if s.cfg.BedWars == nil {
+		// Deployments without managed BedWars retain the legacy UUID lookup.
+		return s.Assignment(ctx, profileUUID)
+	}
+	compact, ok := normalizeCompactUUID(profileUUID)
+	if !ok {
+		return &MatchAssignment{Assigned: false}, nil
+	}
+	uid, err := resolveMinecraftProfileOwner(ctx, s.authClient, s.redis, compact)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUserNotFound):
+			return &MatchAssignment{Assigned: false}, nil
+		case errors.Is(err, auth.ErrServiceAuth):
+			return nil, apperr.New(apperr.CodeOAuthHRPAuthDown,
+				"Armorial 服务凭据不可用，无法解析 Minecraft profile 身份")
+		default:
+			return nil, apperr.New(apperr.CodeOAuthHRPAuthDown,
+				fmt.Sprintf("解析 Minecraft profile (uuid: %s) 身份失败", compact))
+		}
+	}
+	return s.assignmentForUID(ctx, uid, compact)
+}
+
+func (s *matchmakingService) assignmentForUID(ctx context.Context, uid int64, expectedProfile string) (*MatchAssignment, error) {
 	if s.cfg.BedWars != nil {
 		row, err := s.activeBedWarsRoom(ctx, uid)
 		if err != nil {
 			return nil, err
 		}
 		if row == nil {
-			return &MatchAssignment{}, nil
+			return &MatchAssignment{Assigned: false}, nil
+		}
+		if expectedProfile != "" && row.profileUUID != expectedProfile {
+			return &MatchAssignment{Assigned: false}, nil
 		}
 		srv, ok := s.cfg.FindServer(row.server)
 		if !ok {
@@ -940,12 +1024,14 @@ func (s *matchmakingService) Assignment(ctx context.Context, uuid string) (*Matc
 		}
 		return &MatchAssignment{
 			Assigned: true, GroupID: row.groupID, MatchType: row.matchType, FormedAt: row.formedAt,
-			TeamID: row.team, Room: row.room, Server: row.server, RoomState: row.state, RosterSize: row.rosterSize,
+			TeamID: row.team, Room: row.room, Server: row.server, RoomState: row.state,
+			RosterSize: row.rosterSize, ProfileUUID: row.profileUUID,
 			JoinTarget: &JoinTarget{Host: srv.Host, Port: srv.Port},
 		}, nil
 	}
+	var groupID int64
 	var matchType, formedAt, teamID string
-	err = s.db.QueryRowContext(ctx,
+	err := s.db.QueryRowContext(ctx,
 		`SELECT g.id, g.match_type, g.formed_at, gm.team_id
 		 FROM matchmaking_group_members gm
 		 JOIN matchmaking_groups g ON g.id = gm.group_id
@@ -1312,8 +1398,8 @@ func (e *MatchmakingEngine) commitGroup(ctx context.Context, mode config.MatchMo
 				partyIDs[p.unit.partyID] = true
 			}
 			if _, err := tx.ExecContext(ctx,
-				"INSERT INTO matchmaking_group_members (group_id, user_uid, team_id, rank_score, party_id) VALUES (?, ?, ?, ?, ?)",
-				groupID, r.UID, teamID, r.RankScore, partyArg,
+				"INSERT INTO matchmaking_group_members (group_id, user_uid, team_id, rank_score, party_id, profile_uuid) VALUES (?, ?, ?, ?, ?, (SELECT profile_uuid FROM matchmaking_queue WHERE id = ?))",
+				groupID, r.UID, teamID, r.RankScore, partyArg, r.ID,
 			); err != nil {
 				return fmt.Errorf("写入成局成员失败: %w", err)
 			}

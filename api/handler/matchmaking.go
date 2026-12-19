@@ -29,6 +29,8 @@ type joinInput struct {
 	// PartyMembers 可选成员 UUID 列表（与运维台字段同名同义）；
 	// 非空时以队为单位整体入队。
 	PartyMembers []string `json:"party_members"`
+	// ProfileUUID 托管 BedWars 下由 SamuelClient 当前选中的 Minecraft profile。
+	ProfileUUID string `json:"profile_uuid"`
 }
 
 // Join POST /api/matchmaking/join
@@ -42,7 +44,7 @@ func (h *MatchmakingHandler) Join(c *gin.Context) {
 		return
 	}
 
-	entries, err := h.svc.Join(c.Request.Context(), uid, body.MatchType, body.PartyMembers)
+	entries, err := h.svc.Join(c.Request.Context(), uid, body.MatchType, body.PartyMembers, body.ProfileUUID)
 	if err != nil {
 		response.Fail(c, "加入匹配队列失败", err)
 		return
@@ -77,14 +79,28 @@ func (h *MatchmakingHandler) Status(c *gin.Context) {
 // Velocity 代理插件），玩家令牌一律 403。响应只含路由所需的最小
 // 信息，不回显成员名单与评分。
 func (h *MatchmakingHandler) Assignment(c *gin.Context) {
-	h.assignment(c, c.Param("uuid"), false)
+	if !middleware.GetOps(c) {
+		response.FailCode(c, apperr.CodeOAuthInsufficientScope, "成局分配查询仅对 OPS 级凭据开放")
+		return
+	}
+	uuid := c.Param("uuid")
+	if uuid == "" {
+		response.FailCode(c, apperr.CodeMCAInvalidRequest, "uuid 不能为空")
+		return
+	}
+	asn, err := h.svc.AssignmentForProfile(c.Request.Context(), uuid)
+	if err != nil {
+		response.Fail(c, "查询成局分配失败", err)
+		return
+	}
+	response.OK(c, "查询成局分配成功", asn)
 }
 
 func (h *MatchmakingHandler) RWAssignment(c *gin.Context) {
-	h.assignment(c, c.Param("coreUuid"), true)
+	h.assignmentByCoreUUID(c, c.Param("coreUuid"), true)
 }
 
-func (h *MatchmakingHandler) assignment(c *gin.Context, uuid string, requireCoreUUID bool) {
+func (h *MatchmakingHandler) assignmentByCoreUUID(c *gin.Context, uuid string, requireCoreUUID bool) {
 	if !middleware.GetOps(c) {
 		response.FailCode(c, apperr.CodeOAuthInsufficientScope, "成局分配查询仅对 OPS 级凭据开放")
 		return
@@ -158,13 +174,22 @@ func inviteIDParam(c *gin.Context) (int64, bool) {
 }
 
 // AcceptInvite POST /api/matchmaking/invites/:id/accept
-// 受邀人接受邀请（终态）。
+// 受邀人接受邀请（终态）；托管 BedWars 下请求体携带其 Minecraft profile。
 func (h *MatchmakingHandler) AcceptInvite(c *gin.Context) {
 	id, ok := inviteIDParam(c)
 	if !ok {
 		return
 	}
-	inv, err := h.svc.AcceptInvite(c.Request.Context(), middleware.GetUID(c), id)
+	var body struct {
+		ProfileUUID string `json:"profile_uuid"`
+	}
+	if c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.FailCode(c, apperr.CodeMCAInvalidRequest, "请求参数格式错误: "+err.Error())
+			return
+		}
+	}
+	inv, err := h.svc.AcceptInvite(c.Request.Context(), middleware.GetUID(c), id, body.ProfileUUID)
 	if err != nil {
 		response.Fail(c, "接受组队邀请失败", err)
 		return

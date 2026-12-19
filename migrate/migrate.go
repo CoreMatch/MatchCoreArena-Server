@@ -63,6 +63,7 @@ var migrations = []Migration{
 	{Version: 8, Name: "rw_connection_attempts", Run: applyV8},
 	{Version: 9, Name: "rw_binding_decision_intent", Run: applyV9},
 	{Version: 10, Name: "legacy_team_result_fields", Run: applyV10},
+	{Version: 11, Name: "bedwars_profile_bindings", Run: applyV11},
 }
 
 // RunMigrations 连接数据库并执行迁移，启动时调用。

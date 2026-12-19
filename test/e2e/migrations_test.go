@@ -28,7 +28,7 @@ import (
 // legacyBaselineFixture 生产旧库形状快照（见 testdata 内文件头注释）。
 const legacyBaselineFixture = "legacy_baseline_eff1784.sql"
 
-var expectedMigrationVersions = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+var expectedMigrationVersions = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
 
 // e2eMigrateConfig 测试库迁移配置（与 setupEnv 相同的库与环境变量覆盖）。
 func e2eMigrateConfig() *migrate.Config {
@@ -325,7 +325,7 @@ func TestMigrationConcurrentInstances(t *testing.T) {
 
 	var tables int
 	if err := db.QueryRow(
-		"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "+
+		"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() " +
 			"AND TABLE_NAME LIKE 'matchmaking\\_%'").Scan(&tables); err != nil {
 		t.Fatalf("统计 matchmaking 表失败: %v", err)
 	}
